@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from kits.details import tube, flag
 import bmesh
 import bpy
 import math
@@ -97,7 +98,7 @@ def build_ponte_bucci(
         mats["flag_gold"],        # 12
         mats["parapet_mesh"],     # 13 real white grid-mesh parapet infill!
         mats["skybridge_glass"],  # 14 real glazed steel curtain-wall skybridges!
-        mats["sidewalk_pink"],    # 15 pink/terracotta sidewalks beside asphalt
+        mats["resin"], mats["marking_white"], mats["sidewalk_pink"],    # 15 pink/terracotta sidewalks beside asphalt
     ]
 
     bm = bmesh.new()
@@ -132,6 +133,12 @@ def build_ponte_bucci(
 
         _add_oriented_box(bm, mid - up * (deck_thick * 0.5), fwd3, right, up, width, seg_len + 0.05, deck_thick, 3)
 
+        # Approximate international pennant sequence, separate from the three civic flags.
+        if i < 4:
+            for j, stripes in enumerate(((10,16,9),(11,16,9),(10,12,9),(9,16,10))):
+                for sign in (-1,1):
+                    foot = c0.lerp(c1,(j+.5)/4)+right*(sign*(half_w-.18))
+                    flag(bm,foot,foot+up*4.5,axis,-right,up,stripes,.77)
         # Authentic Ponte Pietro Bucci deck: alternating concrete+pink-sidewalks & galvanized steel grating
         is_grate = i >= 5 and i % 5 in (2, 3)
         if is_grate:
@@ -139,7 +146,7 @@ def build_ponte_bucci(
         else:
             _add_oriented_box(bm, mid + up * 0.03, fwd3, right, up, width - 3.0, seg_len + 0.04, 0.06, 0)
             for side in (-1.0, 1.0):
-                _add_oriented_box(bm, mid + right * (side * (half_w - 0.95)) + up * 0.045, fwd3, right, up, 1.35, seg_len + 0.04, 0.09, 15)
+                _add_oriented_box(bm, mid + right * (side * (half_w - 0.95)) + up * 0.045, fwd3, right, up, 1.35, seg_len + 0.04, 0.09, 17)
 
         # REAL Mapillary railing system (mly_625806582802185.jpg):
         # Skip railing on the open stair-entry segment so Omino walks straight onto the side stairs!
@@ -147,7 +154,7 @@ def build_ponte_bucci(
             if stair_spots.get(i) == side:
                 continue
             # Cut an opening only across the walkway to each lobby.
-            spans = [(p0["s"],p1["s"])]
+            spans = [(p0["s"],p1["s"]-3 if side==1 and i==len(profile)-2 else p1["s"])]
             for entry in entrances:
                 station, offset, door_width, reach = entry["opening"]
                 if side*offset <= 0:
@@ -190,30 +197,35 @@ def build_ponte_bucci(
             lm0 = c0 - up * lower_drop
             lm1 = c1 - up * lower_drop
             lmid = (lm0 + lm1) * 0.5
-            # Separate Ponte_Bucci_Coperto walkable deck mesh (dark asphalt + pink sidewalks!)
-            _add_oriented_box(bm_lower, lmid - up * (lower_thick * 0.5), fwd3, right, up, lower_w, seg_len + 0.06, lower_thick, 3)
-            _add_oriented_box(bm_lower, lmid + up * 0.03, fwd3, right, up, lower_w - 2.4, seg_len + 0.05, 0.06, 2)
-            for side in (-1.0, 1.0):
-                _add_oriented_box(bm_lower, lmid + right * (side * (half_lw - 0.65)) + up * 0.05, fwd3, right, up, 1.15, seg_len + 0.05, 0.10, 15)
-            # Ceiling LED strips mounted cleanly under the upper deck soffit
-            if i % 2 == 0:
-                _add_oriented_box(bm, mid - up * (deck_thick + 0.05), fwd3, right, up, 0.35, 3.2, 0.09, 7)
-
-            for side in (-1.0, 1.0):
-                u0 = c0 + right * (side * (half_w - 0.38)) - up * (deck_thick * 0.7)
-                u1 = c1 + right * (side * (half_w - 0.38)) - up * (deck_thick * 0.7)
-                l0 = lm0 + right * (side * (half_lw - 0.16)) - up * 0.05
-                l1 = lm1 + right * (side * (half_lw - 0.16)) - up * 0.05
-                _add_box_between(bm, u0, u1, 0.28, 0.32, 6)
-                _add_box_between(bm, l0, l1, 0.26, 0.30, 6)
-                _add_box_between(bm, u0, l0, 0.24, 0.24, 6)
-                if i % 2 == 0:
-                    _add_box_between(bm, u0, l1, 0.18, 0.18, 6)
-                else:
-                    _add_box_between(bm, l0, u1, 0.18, 0.18, 6)
-                # Lower-deck outer truss barrier so player stays safely on Ponte Coperto (skip stair landings!)
+            # Red resin lane, drainage grates and the folded soffit above the covered walk.
+            _add_oriented_box(bm_lower, lmid-up*lower_thick/2, fwd3, right, up, lower_w, seg_len+.04, lower_thick, 3)
+            _add_oriented_box(bm_lower, lmid+up*.03, fwd3, right, up, lower_w-2.4, seg_len+.03, .06, 15)
+            _add_box_between(bm,c0-up*1.8,c1-up*1.8,.11,.08,7)
+            for side in (-1,1):
+                out = right*side
+                _add_oriented_box(bm_lower,lmid+out*(half_lw-.6)+up*.03,fwd3,right,up,1.2,seg_len+.02,.06,1)
+                _add_oriented_box(bm_lower,lmid+out*(half_lw-1.2)+up*.062,fwd3,right,up,.10,seg_len,.004,16)
+                offset = out*.245-up*1.71
+                tube(bm,c0+offset,c1+offset,.178,6)
+                inner, outer = out*.22-up*1.59, out*(half_w-.3)-up*deck_thick
+                span = outer-inner
+                normal = (up*abs(span.dot(right))-out*span.z).normalized()
+                _add_oriented_box(bm,mid+(inner+outer)/2,fwd3,span.normalized()*side,normal,span.length,seg_len+.01,.06,16)
+                for j in range(4):
+                    origin = c0.lerp(c1,j/4)-up*.08
+                    tube(bm,origin+inner,origin+outer,.068,6)
+                u0,u1 = c0+outer,c1+outer
+                l0,l1 = [v+out*(half_lw-.09) for v in (lm0,lm1)]
+                _add_box_between(bm,u0,u1,.20,.22,6)
+                _add_box_between(bm,l0,l1,.22,.24,6)
+                _add_box_between(bm,u0,l0,.18,.18,6)
                 if stair_spots.get(i) != side and stair_spots.get(i - 1) != side:
-                    _add_wall(l0, l1, min(l0.z, l1.z) - 0.6, max(l0.z, l1.z) + 1.8, pad=0.10)
+                    _add_box_between(bm,l0+up*.61,l1+up*.61,.07,1.02,13)
+                    _add_box_between(bm,l0+up*1.16,l1+up*1.16,.11,.08,6)
+                    for j in range(1,5):
+                        foot = l0.lerp(l1,j/5)
+                        _add_box_between(bm,foot,foot+up*1.16,.062,.062,6)
+                    _add_wall(l0, l1, min(l0.z, l1.z)-.6, max(l0.z, l1.z)+1.4, pad=.1)
 
     # Short transverse catwalks seen from the 3B entrance.
     for entry in entrances:
@@ -226,6 +238,13 @@ def build_ponte_bucci(
             _add_oriented_box(bm,center+up*1.07,axis,right,up,reach,.14,.08,6)
             p_a = root + right*(side*half_w) + axis*(sign*(door_width/2+.1))
             p_b = root + right*(side*(half_w+reach)) + axis*(sign*(door_width/2+.1))
+            if reach > 1:
+                for a,b in ((p_a,p_b),(p_b,p_a)):
+                    tube(bm,a,a+up*3.1,.055,6)
+                    tube(bm,a+up*2.35,(a+b)*.5+up*3.1,.063,6)
+                _add_box_between(bm,p_a+up*3.1,p_b+up*3.1,.14,.12,6)
+                if sign==1:
+                    _add_oriented_box(bm,center+up*3.22-axis*(door_width/2+.1),axis,right,up,reach,door_width+.4,.12,16)
             _add_wall(p_a, p_b, entry["lobby_z"] - 0.6, entry["lobby_z"] + 1.4, pad=0.08)
 
     # Smooth sloped entry/exit ramps connecting Ponte_Bucci_Coperto cleanly down to ground/service roads
@@ -353,6 +372,20 @@ def build_ponte_bucci(
         ep = profile[end_idx]
         deck_end = Vector((ep["x"], ep["y"], ep["deck_z"]))
         ground_end = Vector((ep["x"], ep["y"], ep["ground_z"])) + end_dir * 34.0
+        # Side flight down from the north landing. Keep the central ramp clear.
+        start = deck_end + right*(half_w+3)
+        _add_oriented_box(bm,start-axis*1.5-up*.1,axis,right,up,6,3,.32,3)
+        _add_oriented_box(bm,ground_end-axis*8,axis,right,up,22,16,.20,3)
+        count = max(1, math.ceil((deck_end.z-ground_end.z)/.165))
+        for j in range(count):
+            a = start.lerp(ground_end+right*(half_w+3)-axis*17,j/count)
+            b = start.lerp(ground_end+right*(half_w+3)-axis*17,(j+1)/count)
+            _add_oriented_box(bm,a+axis*(8.5/count)-up*.13,axis,right,up,5.8,17/count+.005,.30,3)
+            for x in (-2.78,0,2.78):
+                post = right*x+up
+                tube(bm,a+post,b+post,.035,16)
+                if j%4==0:
+                    tube(bm,a+right*x,a+post,.035,16)
         # Build sloped concrete & paving ramp connecting Ponte Bucci flush onto ground plaza
         steps = 4
         for s_i in range(steps):
@@ -367,13 +400,19 @@ def build_ponte_bucci(
             _add_oriented_box(bm, midr + up * 0.03, fwd_r, right, up, width * (1.0 + u0 * 0.35) - 0.8, seg_l + 0.08, 0.06, 0)
             # Approach terracotta parapet taper
             for side in (-1.0, 1.0):
+                if side == 1 and s_i == 0:
+                    continue
                 off = right * (side * (width * (1.0 + u0 * 0.35) * 0.5 - 0.22))
                 _add_oriented_box(bm, midr + off + up * 0.36, fwd_r, right, up, 0.44, seg_l + 0.1, 0.72, 4)
                 _add_wall(p0r + off, p1r + off, min(p0r.z, p1r.z) - 0.6, max(p0r.z, p1r.z) + 1.4, pad=0.14)
 
     # ICONIC glazed steel curtain-wall skybridges spanning between opposing Cubi (mly_625806582802185.jpg!)
     # Positioned ~6.4 m above pedestrian deck so Omino walks cleanly underneath!
-    for station in bridge_data["crossings"]:
+    # Central gallery between the two mirrored fronts, near the water kiosk.
+    crossings = list(bridge_data["crossings"])
+    if not any(abs(s-650)<10 for s in crossings):
+        crossings.append(650)
+    for station in crossings:
         p = min(profile, key=lambda row: abs(row["s"]-station))
         sc = Vector((p["x"], p["y"], p["deck_z"] + 6.4)) + axis*(station-p["s"])
         span_w = width + 18.0

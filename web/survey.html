@@ -52,6 +52,7 @@
           <svg viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>
           <span>Contribuisci</span>
         </button>
+        <button id="recover-draft" class="icon-btn hidden" type="button">Scarica bozza precedente</button>
         <label class="icon-btn" for="input-import-json" title="Importa annotations.json">
           <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
           <span>Importa</span>
@@ -440,8 +441,10 @@
               </div>
             </div>
             <button id="register" class="icon-btn full" type="button" title="Segna manualmente i 4 angoli di una parete verticale">Calibra muro manuale</button>
-            <button id="transfer-areas" class="icon-btn full" type="button">Riprendi aree da altre foto del muro</button>
+            <button id="transfer-areas" class="icon-btn full" type="button">Riprendi sagome dalle altre viste</button>
             <button id="refine-image" class="icon-btn full" type="button">Affina angoli sulla foto</button>
+            <button id="trace-ground" class="icon-btn full" type="button">Proietta la sagoma a terra</button>
+            <button id="trace-wall" class="icon-btn full" type="button">Proietta la sagoma sul muro</button>
             <button id="verify-region" class="icon-btn full" type="button">Verifica tutti gli angoli dell’area selezionata</button>
             <button id="reset-predictions" class="icon-btn full" type="button" title="Rigenera Tetto e Pareti predette dal modello 3D">Ricalcola predizioni 3D</button>
             <div class="menu-sep"></div>
@@ -551,6 +554,7 @@
           <div class="segmented compact" id="triage-filters" role="tablist">
             <button class="seg-btn active" data-tfilter="pending" type="button">Da rivedere</button>
             <button class="seg-btn" data-tfilter="mapillary" type="button">Mapillary</button>
+            <button class="seg-btn" data-tfilter="bridge" type="button">Ponte</button>
             <button class="seg-btn" data-tfilter="building" type="button">Edifici</button>
             <button class="seg-btn" data-tfilter="upload" type="button">Caricate</button>
             <button class="seg-btn" data-tfilter="approved" type="button">Approvate</button>

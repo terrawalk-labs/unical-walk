@@ -72,6 +72,7 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
         mats["roof_membrane"],    # 7
         mats["concrete"],         # 8
         mats["poli_red_ribbon"],  # 9
+        mats["skybridge_glass"],
     ]
     bm = bmesh.new()
     for idx, b in enumerate(buildings):
@@ -86,6 +87,13 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
 
         is_poli = b.get("building_type") in ("university", "college", "school", "public") or float(b["area_m2"]) > 650
         plinth_z = min(float(b["ground_max"]) + 0.6, top_z - 1.5)
+        if b["id"] == "w1279356353" and len(fp)>=4:
+            # Only the east end faces the water kiosk. Keep the hillside wing opaque.
+            # Oblique local references mly_247568180438989 and mly_732674501990554.
+            _create_prism(bm,fp[:4],base_z,30,4)
+            _create_prism(bm,fp[:4],30,top_z-.24,10)
+            _create_prism(bm,fp[:4],top_z-.24,top_z,4,cap_top=True)
+            fp = [fp[0],*fp[3:]]
         if b.get("arcade"):
             # Separate the straight open-air colonnade from the covered arc
             # around the back. The two paths meet at both ends.

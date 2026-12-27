@@ -1,3 +1,5 @@
+import {campusGuide,nearestStreet} from "./campusGuide.js";
+import {treeCards} from "./treeCards.js";
 import {createWalkCollision} from "./walk-collision.js";
 import {reconstruction} from "./reconstruction.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
@@ -542,6 +544,7 @@ function buildSpatialLodTrees(root, treeInstances) {
   const tint = new THREE.Color();
   const lodDist = currentQuality === "low" ? 120 : 175;
 
+  const cards=[0,1,2].map(treeCards);
   for (const cell of cells.values()) {
     const lod = new THREE.LOD();
     const avgY = cell.items.reduce((acc, it) => acc + it.ty, 0) / cell.items.length;
@@ -549,6 +552,7 @@ function buildSpatialLodTrees(root, treeInstances) {
 
     const g0 = new THREE.Group();
     const g1 = new THREE.Group();
+    const far = new THREE.Group();
 
     // Group items inside this cell by tree species
     const byKind = [[], [], []];
@@ -570,7 +574,7 @@ function buildSpatialLodTrees(root, treeInstances) {
           for (let i = 0; i < list.length; i++) {
             const it = list[i];
             dummy.position.set(it.tx - cell.cx, it.ty - avgY, it.tz - cell.cz);
-            dummy.rotation.set(0, it.yaw, 0);
+            dummy.rotation.set(0, targetGroup===far ? 0 : it.yaw, 0);
             dummy.scale.setScalar(it.scale);
             dummy.updateMatrix();
             im.setMatrixAt(i, dummy.matrix);
@@ -585,10 +589,12 @@ function buildSpatialLodTrees(root, treeInstances) {
       };
       makeBatch(p0, g0);
       makeBatch(p1, g1);
+      makeBatch([cards[k]],far);
     }
 
     lod.addLevel(g0, 0);
     lod.addLevel(g1, lodDist);
+    lod.addLevel(far,lodDist*2,.1);
     group.add(lod);
     treeLodNodes.push(lod);
   }
@@ -605,6 +611,7 @@ function setQuality(q) {
   if (grassMesh) grassMesh.visible = q !== "low";
   const nextLodDist = q === "low" ? 110 : q === "high" ? 240 : 175;
   for (const lod of treeLodNodes) {
+    if (lod.levels[2]) lod.levels[2].distance=nextLodDist*2;
     if (lod.levels[1]) lod.levels[1].distance = nextLodDist;
   }
   camera.far = q === "low" ? 3800 : 6500;
@@ -1113,6 +1120,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyV" && mode === "omino") toggleFpv();
   if (e.code === "KeyF" && mode === "omino") togglePointerLock();
   if (e.code === "KeyM") setMinimapExpanded(!mmExpanded);
+  if (e.code === "KeyN") navToggle.click();
   if (e.code === "KeyH") toggleHudCollapse();
   if (e.code === "Escape" && mmExpanded) setMinimapExpanded(false);
   if (e.code === "KeyR") resetActiveSpawn();
@@ -1542,7 +1550,7 @@ function prepareMinimapData(cm) {
   const roads = [];
   for (const r of cm.roads || []) {
     if (!r.line || r.line.length < 2) continue;
-    roads.push({ kind: r.kind, ...withBox(r.line) });
+    roads.push({ name:r.name, kind: r.kind, ...withBox(r.line) });
   }
   const bridge = (cm.bridge || []).map(([lon, lat]) => proj(lon, lat));
   const buildings = [];
@@ -2174,8 +2182,8 @@ async function init() {
     ]);
     if (!res.ok) throw new Error("Manifest HTTP " + res.status);
     manifest = await res.json();
-    campusMapRaw = cm;
-    if (cm) minimapData = prepareMinimapData(cm);
+    campusMapRaw = campusGuide(cm);
+    if (cm) minimapData = prepareMinimapData(campusMapRaw);
     statTris.textContent = manifest.totals.triangles.toLocaleString("it-IT");
     await progress.next();
     const data = await new THREE.FileLoader().setResponseType("arraybuffer")
@@ -2204,6 +2212,15 @@ async function init() {
       const isSouth = parentName.includes("UniCal_SouthEntrance");
       obj.castShadow = !isGround;
       obj.receiveShadow = true;
+      // Square wire infill and drainage slots are much finer than the paving.
+      const repeat = {Mat_ParapetMesh:5,Mat_BridgeGrate:4}[obj.material.name];
+      if(repeat) {
+        for(const tex of new Set([obj.material.map,obj.material.normalMap,obj.material.roughnessMap,obj.material.metalnessMap])){
+          if(!tex) continue;
+          tex.repeat.setScalar(repeat);
+          tex.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        }
+      }
       if (isGroundLayer && obj.material) {
         const key = obj.material.uuid;
         if (!groundMatCache.has(key)) {
@@ -2223,8 +2240,8 @@ async function init() {
       if (isTerrain) terrainMeshes.push(obj);
       // Each GLB primitive has a single material. Railings, lamps and shelter
       // frames must never act as floors or head-height ceilings.
-      const structure = /^(Mat_Concrete|Mat_Paving|Mat_Asphalt|Mat_SidewalkPink|Mat_BridgeGrate|Mat_GrassPark)/.test(obj.material.name);
-      if (isGround || ((isBridge || isSouth) && structure)) walkableMeshes.push(obj);
+      const structure = /^(Mat_Concrete|Mat_Paving|Mat_Asphalt|Mat_CoveredResin|Mat_SidewalkPink|Mat_BridgeGrate|Mat_GrassPark)/.test(obj.material.name);
+      if (isGround || ((isBridge || isSouth || parentName.includes("Viale_delle_Scienze")) && structure)) walkableMeshes.push(obj);
       if (!zoneGroups.has(parentName)) zoneGroups.set(parentName, []);
       zoneGroups.get(parentName).push(obj);
     });
@@ -2693,6 +2710,30 @@ function updateOrbit(dt) {
   orbit.update();
 }
 
+const nav=document.querySelector("#navigator");
+const navToggle=document.querySelector("#nav-toggle");
+navToggle.onclick=()=>{
+  nav.hidden=!nav.hidden;
+  navToggle.setAttribute("aria-pressed",String(!nav.hidden));
+};
+const bearingVector=new THREE.Vector3();
+let lastNav=-Infinity;
+function updateNavigator() {
+  const now=performance.now();
+  if(nav.hidden || !minimapData || now-lastNav<160)return;
+  lastNav=now;
+  const pos=mode==="omino"?ominoState.pos:mode==="car"?carState.pos:orbit.target;
+  camera.getWorldDirection(bearingVector);
+  const deg=(Math.round(Math.atan2(bearingVector.x,-bearingVector.z)*180/Math.PI)+360)%360;
+  const label=["N","NE","E","SE","S","SO","O","NO"][Math.round(deg/45)%8];
+  const deck=deckAt(pos);
+  let street=nearestStreet(minimapData.roads,pos.x,pos.z);
+  if(deck && Math.abs(pos.y-deck.upper)<2.5) street="Ponte Pietro Bucci · scoperto";
+  else if(deck?.lower!=null && Math.abs(pos.y-deck.lower)<2.5) street="Ponte Pietro Bucci · coperto";
+  nav.firstElementChild.textContent=label+" "+deg+"°";
+  nav.lastElementChild.textContent=street||"Campus UniCal";
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const elapsed=clock.getDelta();
@@ -2708,6 +2749,7 @@ function animate() {
   else updateOrbit(dt);
 
   renderer.render(scene, camera);
+  updateNavigator();
   renderMinimap2D();
 
   frameCount++;

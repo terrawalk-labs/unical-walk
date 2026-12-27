@@ -25,6 +25,8 @@ import re
 import subprocess
 import sys
 import urllib.parse
+import threading
+import shutil
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -217,6 +219,31 @@ def _match_open_mapillary_views(building_id: str, lat: float, lon: float, radius
     return {"ok": True, "building_id": building_id, "matched": matched, "count": len(matched)}
 
 
+SAVE_LOCK = threading.RLock()
+
+
+def _snapshot():
+    if not ANNOTATIONS_PATH.is_file():
+        return
+    history = PRIV_DIR / "annotation_history"
+    history.mkdir(exist_ok=True, parents=True)
+    name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ.json")
+    shutil.copyfile(ANNOTATIONS_PATH, history / name)
+
+
+def _save_survey(body):
+    with SAVE_LOCK:
+        clean = _normalize_annotations(body)
+        if ANNOTATIONS_PATH.exists():
+            current = json.loads(ANNOTATIONS_PATH.read_text())
+            if body.get("updated_at") != current.get("updated_at"):
+                return None
+            _snapshot()
+        _atomic_write_json(ANNOTATIONS_PATH, clean)
+        build_survey_data.main()
+        return clean
+
+
 def _atomic_write_json(path: pathlib.Path, obj: dict | list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -389,6 +416,30 @@ def _list_local_photos() -> dict:
                     "status": "approved" if item_id in approved_map else "pending",
                 })
 
+    # Sort private references first. Across Mapillary sequences, select one
+    # representative per 20 m of bridge and 45 degree camera direction.
+    selected = {}
+    bridge = campus.get("bridge") or []
+    if len(bridge)>1:
+        lon,lat = bridge[0][:2]
+        bearing = _bearing_deg(lat,lon,bridge[-1][1],bridge[-1][0])
+        length = _haversine_m(lat,lon,bridge[-1][1],bridge[-1][0])
+        for item in items:
+            if item["scope"]!="mapillary" or item["lat"] is None or item["compass_angle"] is None:
+                continue
+            d = _haversine_m(lat,lon,item["lat"],item["lon"])
+            angle = math.radians(_bearing_deg(lat,lon,item["lat"],item["lon"])-bearing)
+            station, offset = d*math.cos(angle),d*math.sin(angle)
+            if abs(offset)>26 or not -20<=station<=length+20:
+                continue
+            item["station_m"] = round(station)
+            key = round(station/20), round(item["compass_angle"]/45)%8
+            rank = (item["status"]=="approved",item.get("captured_at") or 0,-abs(offset))
+            if key not in selected or rank>selected[key][0]:
+                selected[key] = rank,item
+    for rank,item in selected.values():
+        item["bridge_reference"] = True
+    items.sort(key=lambda i:(i["scope"]=="mapillary",not i.get("bridge_reference"),i.get("station_m",0)))
     counts = {
         "total": len(items),
         "pending": sum(1 for x in items if x["status"] == "pending"),
@@ -468,8 +519,7 @@ def _apply_photo_decision(body: dict) -> tuple[int, dict]:
                         vrec.pop("photo", None)
                         ann_changed = True
             if ann_changed:
-                _atomic_write_json(ANNOTATIONS_PATH, ann)
-                build_survey_data.main()
+                _save_survey(ann)
         except Exception:
             pass
 
@@ -603,14 +653,8 @@ def _delete_building_media(building_id: str, direction: str | None = None) -> di
             if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
                 path.unlink()
                 removed += 1
-    # A Mapillary file can belong to several views. Only detach its reference.
-    if ANNOTATIONS_PATH.exists():
-        ann = json.loads(ANNOTATIONS_PATH.read_text())
-        views = ann.get("buildings", {}).get(building_id, {}).get("views", {})
-        for d in directions:
-            if d in views:
-                views[d].pop("photo", None)
-        ANNOTATIONS_PATH.write_text(json.dumps(ann, ensure_ascii=False, indent=2))
+    # The client archives geometry and saves against the current revision.
+    # Photo paths are already omitted by _normalize_annotations.
     return {"ok": True, "building_id": building_id, "removed_files": removed}
 
 
@@ -788,6 +832,22 @@ class SurveyHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "invalid json"}, status=400)
             return
 
+        if route == "/api/ground-match":
+            bid = _clean_id(body.get("id", ""))
+            src, dst = body.get("from"), body.get("to")
+            views = build_survey_data._scan_private_building_views().get(bid, {})
+            if not bid or src not in VALID_DIRS or dst not in VALID_DIRS or src not in views or dst not in views:
+                self._send_json({})
+                return
+            try:
+                import ground_match
+                paths = [_safe_photo_path(views[key]) for key in (src, dst)]
+                result = ground_match.match(*paths) if all(paths) else None
+            except Exception:
+                result = None
+            self._send_json(result or {})
+            return
+
         if route == "/api/orbis-video":
             if self.headers.get_content_type() != "application/json":
                 self._send_json({"error": "Richiesto JSON"}, status=400)
@@ -805,10 +865,10 @@ class SurveyHandler(BaseHTTPRequestHandler):
             return
 
         if route == "/api/annotations":
-            clean_body = _normalize_annotations(body)
-            ANNOTATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            ANNOTATIONS_PATH.write_text(json.dumps(clean_body, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            build_survey_data.main()
+            clean_body = _save_survey(body)
+            if clean_body is None:
+                self._send_json({"error": "version conflict"}, status=409)
+                return
             b_count = len(clean_body.get("buildings", {}))
             l_count = sum(
                 len(v.get("lines", [])) + len(v.get("doors", [])) + len(v.get("windows", []))
@@ -817,6 +877,7 @@ class SurveyHandler(BaseHTTPRequestHandler):
             )
             self._send_json({
                 "ok": True,
+                "updated_at": clean_body["updated_at"],
                 "saved": str(ANNOTATIONS_PATH.relative_to(ROOT)),
                 "buildings": b_count,
                 "lines": l_count,
@@ -850,6 +911,19 @@ class SurveyHandler(BaseHTTPRequestHandler):
                     "earth_url": url,
                 })
 
+            # Extract the previous features before Chromium replaces a file.
+            # The cache is in memory only. Store just the accepted transform.
+            previous = {}
+            old = build_survey_data._scan_private_building_views().get(bid,{})
+            for view in clean_views:
+                key = view["dir"]
+                path = _safe_photo_path(old[key]) if key in old else None
+                if path:
+                    try:
+                        import ground_match
+                        previous[key] = ground_match.features(path,path.stat().st_mtime_ns)
+                    except (ImportError, OSError, ValueError):
+                        pass
             worker = ROOT / "web" / "tools" / "capture_earth.mjs"
             if not worker.is_file():
                 self._send_json({"ok": False, "error": "capture_earth.mjs not found"}, status=500)
@@ -908,6 +982,11 @@ class SurveyHandler(BaseHTTPRequestHandler):
                         if ev.get("event") == "captured" and ev.get("filename"):
                             rel_path = str((out_dir / ev["filename"]).relative_to(ROOT)).replace("\\", "/")
                             ev["path"] = rel_path
+                            if ev.get("dir") in previous:
+                                try:
+                                    ev["alignment"] = ground_match.align(previous[ev["dir"]],out_dir / ev["filename"])
+                                except Exception:
+                                    ev["alignment"] = None
                             captured += 1
                         elif ev.get("event") == "error":
                             worker_error = ev.get("error") or "capture failed"

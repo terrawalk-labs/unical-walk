@@ -65,6 +65,46 @@ def _add_facade_pier(bm: bmesh.types.BMesh, p: Vector, n_out: Vector, t_dir: Vec
         f.material_index = mat_idx
 
 
+def _survey_bays(bm, name, side, p0, p1, normal, grade, roof):
+    # Rounded bay dimensions from the three surveyed east fronts and 30A south.
+    if side != 1 and (name,side) != ("30A",0):
+        return False
+    if name not in ("28A","30A","31A"):
+        return False
+    direction = (p1-p0).normalized()
+    length = (p1-p0).length
+    def panel(a,b,z,h,depth,thick,material):
+        origin = p0 + normal*depth
+        _add_wall_segment(bm,origin+direction*a,origin+direction*b,grade+z,grade+h,thick,material)
+    panel(0,length,-.6,roof-grade+.32,.035,.09,0)
+    bays = [(1.8,6.9),(8.1,13.3),(14.7,19.8)]
+    doors = {"28A":[], "30A":[(4.1,5.9),(9.7,10.7),(16.9,19)],
+             "31A":[(8.6,9.3),(10.2,11),(11.1,12),(12.9,13.7)]}[name]
+    if side==0:
+        bays = doors = [(6.4,8.2),(12.4,14.2)]
+    for a,b in bays:
+        for bottom,top in ((.1,2.77),(3.48,min(6.32,roof-grade))):
+            panel(a,b,bottom,top,.09,.04,6)
+            panel(a+.08,b-.08,bottom+.08,top-.08,.12,.028,8)
+            openings = [(x,y) for x,y in doors if a<=x<y<=b and bottom<1]
+            cuts = [a]+[v for pair in openings for v in pair]+[b]
+            for x,y in zip(cuts,cuts[1:]):
+                if y-x<.06:
+                    continue
+                count = max(1,round((y-x)/.87))
+                for i in range(count+1):
+                    u = x+(y-x)*i/count
+                    panel(u-.037,u+.037,bottom,top,.168,.085,7)
+                is_door = (x,y) in openings
+                panel(x,y,bottom,bottom+(.17 if is_door else .65),.14,.026,7)
+                if is_door:
+                    panel(y-.17,y-.11,.88,1.27,.23,.055,6)
+            for z in (bottom,top-.62,top-.07):
+                panel(a,b,z,z+.065,.172,.074,7)
+            panel(a-.07,b+.07,bottom-.04,bottom,.155,.20,5)
+    return True
+
+
 def _add_wall_segment(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, z0: float, z1: float, thick: float, mat_idx: int) -> None:
     edge = p1 - p0
     elen = edge.length
@@ -144,6 +184,7 @@ def build_cubi_batch(
         mats["solar_panel"],      # 4 dark PV solar arrays on Cubi roofs
         mats["concrete_dark"],    # 5 HVAC penthouse & deep foundation
         mats["steel_dark"],       # 6 doorway portal frame
+        mats["marking_white"], mats["glass_shelter"], mats["skybridge_glass"],
     ]
 
     profile = bridge_data["profile"] if bridge_data else []
@@ -223,6 +264,9 @@ def build_cubi_batch(
 
         # --- ROLE 2: COMPACT 2-STORY OUTER ANNEX (A / D wings like DeMaCS foreground buildings!) ---
         if cubo_role == "annex":
+            surveyed = b.get("name") in ("28A","30A","31A")
+            if surveyed and b.get("height_source") == "lidar_mase":
+                top_z -= .66  # include roof finish in the DSM height
             ground_avg_b = float(b.get("ground_avg", base_z + 1.4))
             ground_max_b = float(b.get("ground_max", ground_avg_b))
             plinth_top = max(base_z + 1.4, ground_max_b + 0.45)
@@ -247,6 +291,8 @@ def build_cubi_batch(
                 mid_e = (p0 + p1) * 0.5
                 if n_out.dot(mid_e - Vector((cx, cy, 0.0))) < 0:
                     n_out = -n_out
+                if _survey_bays(bm,b.get("name"),i,p0,p1,n_out,ground_avg_b,top_z):
+                    continue
                 _add_facade_pier(bm, p0, n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.30, thick=1.4, mat_idx=0)
                 num_bays = max(1, int(edge.length // 6.0))
                 for k in range(1, num_bays):
@@ -257,7 +303,7 @@ def build_cubi_batch(
                     if dist_b > 7.5:
                         best_door_len = edge.length
                         best_door_edge = (p0, p1, t_dir, n_out)
-            if best_door_edge is not None:
+            if best_door_edge is not None and not surveyed:
                 p0, p1, t_dir, n_out = best_door_edge
                 door_count = 3 if best_door_len >= 18.0 else 2
                 door_z = max(ground_avg_b, float(b.get("ground_min", base_z)) + 0.2)
@@ -368,8 +414,13 @@ def build_cubi_batch(
             for f in {face for vert in col_verts for face in vert.link_faces}:
                 f.material_index = 2
 
-            _create_prism(bm, win_fp, upper_z0, top_z - 0.5, 1, cap_top=True)
-            for lvl in range(levels):
+            curtain = b["id"] == "w1279356354"
+            if curtain:
+                _create_prism(bm, fp, upper_z0, top_z-.24, 9)
+                _create_prism(bm, fp, top_z-.24, top_z, 6, cap_top=True)
+            else:
+                _create_prism(bm, win_fp, upper_z0, top_z - 0.5, 1, cap_top=True)
+            for lvl in range(0 if curtain else levels):
                 fz0 = upper_z0 + lvl * 3.8
                 if fz0 >= top_z - 1.2:
                     break
@@ -394,6 +445,8 @@ def build_cubi_batch(
                 band_top = fz0 + min(1.38, floor_h * 0.36)
                 _create_prism(bm, fp, max(base_z + 2.4, fz0 - 0.25), band_top, 0, cap_top=True, cap_bot=True)
 
+        if is_enterable and curtain:
+            continue
         _create_prism(bm, fp, top_z - 1.25, top_z + 0.55, 0, cap_top=True)
 
         n = len(fp)

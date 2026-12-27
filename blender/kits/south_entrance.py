@@ -13,6 +13,7 @@ and cross-checked against Google Earth & campus reference photography:
 from __future__ import annotations
 
 import math
+from kits.details import flag
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
@@ -172,6 +173,7 @@ def build_south_entrance(
         mats["cubo_terracotta"],  # 15 IT / flag
         mats["flag_gold"],        # 16
         mats["bridge_grate"],     # 17 stair treads
+        mats["flag_red"],
     ]
 
     bm = bmesh.new()
@@ -218,11 +220,36 @@ def build_south_entrance(
 
     # Stone monument stele at center of island
     stele_c = Vector((icx, icy, plaza_top_z + 0.24))
-    _add_oriented_box(bm, stele_c + up * 0.14, axis, right, up, 2.8, 1.1, 0.28, 2)
-    _add_oriented_box(bm, stele_c + up * 1.12, axis, right, up, 2.15, 0.42, 1.72, 2)
-    # Dark plaque recess facing South
-    _add_oriented_box(bm, stele_c + up * 1.18 - axis * 0.22, axis, right, up, 1.65, 0.05, 0.92, 6)
-    _add_wall(stele_c - right * 1.1, stele_c + right * 1.1, plaza_top_z - 0.5, plaza_top_z + 2.4, pad=0.22)
+    for i,pt in enumerate(isl_poly):
+        a,b = [Vector((*xy,stele_c.z-.08)) for xy in (pt,isl_poly[i-1])]
+        _add_box_between(bm,a,b,.13,.21,2)
+    _add_oriented_box(bm,stele_c+up*.115,axis,right,up,3.8,1.12,.23,2)
+    _add_oriented_box(bm,stele_c+up*.32,axis,right,up,2.95,.49,.20,2)
+    for i in range(32):
+        u = (i+.5)/32
+        h = 1.55+.21*math.cos(u*math.pi)
+        _add_oriented_box(bm,stele_c+right*(3.1*u-1.55)+up*(.41+h/2),axis,right,up,3.1/32,.45,h,2)
+    _add_oriented_box(bm,stele_c+up*1.03-axis*.247-right*.81,axis,right,up,1.12,.058,.88,6)
+    # Cast lettering, facing the bus terminal. Bake into the same mesh as the plinth.
+    for caption,height in (("PONTE",1.33),("PIETRO  BUCCI",.96)):
+        font = bpy.data.curves.new("Inscription","FONT")
+        font.body, font.size, font.align_x = caption,.195,"CENTER"
+        font.extrude = .009
+        text = bpy.data.objects.new("Inscription",font)
+        collection.objects.link(text)
+        bpy.context.view_layer.update()
+        mesh = text.to_mesh()
+        origin = stele_c+right*.63+up*height-axis*.235
+        verts = [bm.verts.new(origin+right*v.co.x+up*v.co.y-axis*v.co.z) for v in mesh.vertices]
+        for face in mesh.polygons:
+            bm.faces.new([verts[j] for j in face.vertices]).material_index = 6
+        text.to_mesh_clear()
+        bpy.data.objects.remove(text,do_unlink=True)
+        bpy.data.curves.remove(font)
+    for sign,colors,emblem in ((-1,[12],"campus"),(0,[14,12,18],None),(1,[13],"eu")):
+        foot = stele_c+right*(sign*.85)+axis*.37
+        flag(bm,foot,foot+right*(sign*1.32)+up*(5.48-.55*abs(sign)),right,axis,up,colors,.96,emblem)
+    _add_wall(stele_c-right*1.55,stele_c+right*1.55,plaza_top_z-.5,plaza_top_z+2.4,pad=.24)
 
     # =========================================================================
     # 2. LE PENSILINE — Unical Bus Terminal (exact OSM coords W120516827 & lanes)

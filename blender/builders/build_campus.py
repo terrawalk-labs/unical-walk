@@ -25,7 +25,7 @@ from kits.bridge import build_ponte_bucci
 from kits.context import build_context_batch, build_landmarks_batch
 from kits.cubo import build_cubi_batch
 from kits.materials import apply_box_uv, build_material_library
-from kits.props import build_benches_batch, build_streetlights_batch, build_tree_prototypes, build_trees_batch
+from kits.props import build_viale, build_benches_batch, build_streetlights_batch, build_tree_prototypes, build_trees_batch
 from kits.south_entrance import build_south_entrance
 
 
@@ -239,6 +239,7 @@ def main() -> int:
     zone_objects: dict[str, list[bpy.types.Object]] = {}
     zone_objects["terrain"] = [build_terrain_mesh(terrain, mats, cols["terrain"])]
     zone_objects["roads"] = build_roads_and_areas(json.loads((proc / "surfaces.json").read_text()), mats, cols["roads"])
+    zone_objects["roads"] += build_viale(roads, terrain, mats, cols["roads"])
     extra_walls_blender: list[list[float]] = []
     cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge)
     zone_objects["bridge"] = (

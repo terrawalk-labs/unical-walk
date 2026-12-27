@@ -173,7 +173,11 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     # Pink/terracotta sidewalk paving beside asphalt (mly_1314088775882531.jpg)
     sw_tile = (((yy % 64) < 3) | ((xx % 64) < 3)).astype(np.float32)
     sw_n = _tileable_noise(rng, s, 4, 8)
-    sw_base = np.array([0.74, 0.60, 0.58], dtype=np.float32)
+    # Worn concrete tiles, independent variation per slab and fine grit.
+    tile_rng = np.random.default_rng(42)
+    sw_n += tile_rng.uniform(-.45,.45,(s//64,s//64))[(yy//64).astype(int),(xx//64).astype(int)]
+    sw_n += tile_rng.normal(0,.17,(s,s))
+    sw_base = np.array([0.65, 0.52, 0.48], dtype=np.float32)
     make_set("sidewalk_pink", sw_base[None, None, :] * (0.88 + 0.18 * sw_n[:, :, None] - 0.16 * sw_tile[:, :, None]), np.clip(0.74 + 0.16 * (1.0 - sw_n), 0.55, 0.94), sw_n * 0.4 - sw_tile * 0.3, strength=2.6)
 
     # 7. Asphalt
@@ -194,6 +198,7 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     m2 = np.clip((n_g2 - 0.28) * 1.35, 0.0, 1.0)[:, :, None]
     grass_albedo = grass_deep[None, None, :] * (1.0 - m1) + grass_mid[None, None, :] * m1
     grass_albedo = grass_albedo * (1.0 - m2 * 0.50) + grass_bright[None, None, :] * (m2 * 0.50)
+    grass_albedo *= tile_rng.uniform(.85,1.15,(s,s,1))
     grass_albedo *= (0.82 + 0.24 * n_g3[:, :, None] + 0.14 * n_g4[:, :, None])
     make_set("grass", grass_albedo, np.clip(0.82 + 0.14 * (1.0 - n_g3), 0.70, 0.98), 0.35 * n_g1 + 0.25 * n_g2 + 0.25 * n_g3 + 0.15 * n_g4, strength=3.2)
 
@@ -365,6 +370,7 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "pensilina_blue": _make_simple_mat("Mat_PensilinaBlue", (0.08, 0.34, 0.68), roughness=0.36, metallic=0.25),
         "hedge_dark": _make_simple_mat("Mat_HedgeDark", (0.09, 0.25, 0.08), roughness=0.85, metallic=0.0),
         "glass_shelter": _make_simple_mat("Mat_GlassShelter", (0.55, 0.72, 0.78), roughness=0.10, metallic=0.15, alpha=0.65),
+        "resin": _make_simple_mat("Mat_CoveredResin", (.34, .114, .082), roughness=.62, metallic=0),
         "marking_white": _make_simple_mat("Mat_MarkingWhite", (0.92, 0.92, 0.90), roughness=0.78, metallic=0.0),
     }
 

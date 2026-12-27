@@ -116,3 +116,51 @@ assert.equal(estimatedRecord.fit.observations,1);
 markMeasured(guess.regions[0],0,"auto");
 refit(b,estimatedRecord);
 assert.equal(estimatedRecord.fit.observations,0);
+
+import {groundXYZ,recall,repeatPose,groundObservations} from "../src/traceMemory.js";
+import {projectPoint3D} from "../src/projection3d.js";
+import {campusGuide,nearestStreet} from "../src/campusGuide.js";
+
+{
+const plaza={...b,entity_type:"plaza"};
+const source=view(0,1600,900);
+source.pose.actual.fov_deg=35;
+const shape={kind:"custom",id:"a",label:"aiuola",confirmed:true,pts:[[.3,.5],[.4,.4],[.5,.58]]};
+source.regions=[shape];
+source.lines=[{kind:"ramp",traceId:"r",p0:[.3,.4],p1:[.6,.5]}];
+const dest={pose:view(45,1600,900).pose};
+const plazaRec={views:{N:source,NE:dest}};
+const h={matrix:[[1,0,.01],[0,1,0],[0,0,1]],inliers:100};
+assert.equal(recall(plaza,plazaRec,"NE",{N:h}),2);
+assert.equal(dest.regions[0].pts[0][0],.31);
+assert.equal(dest.regions[1].feature.item.kind,"ramp");
+assert.equal(dest.regions[0].confirmed,false);
+assert.equal(groundObservations(plaza,plazaRec).length,1);
+for(const pt of shape.pts) assert.deepEqual(projectPoint3D(groundXYZ(plaza,source,pt),plaza,source.pose),pt);
+markMeasured(dest.regions[0],0);
+dest.regions[0].pts[0][0]=.39;
+dest.hiddenRegions=["copy_r"];
+recall(plaza,plazaRec,"NE");
+assert.equal(dest.regions.length,1);
+assert.equal(dest.regions[0].pts[0][0],.39);
+archiveView(plazaRec,"N");
+const rev=plazaRec.revisions[0];
+plazaRec.views.N={pose:source.pose,retake:{...h,revision:rev.archivedAt}};
+assert.equal(recall(plaza,plazaRec,"N"),2);
+assert.equal(plazaRec.views.N.regions[0].method,"retake");
+assert.ok(repeatPose({dir:"N"},plazaRec).earth_url.endsWith("35y,0h,60t,0r"));
+assert.equal(repeatPose({dir:"N",dist_m:33},plazaRec,{dist_m:33}).dist_m,33);
+const corners=[[.1,.9],[.9,.9],[.9,.1],[.1,.1]];
+const reg={side:1,corners,height:8};
+const wallRec={views:{S:{...source,registration:reg,lines:[],regions:[],
+  windows:[{traceId:"w",x0:.2,x1:.4,y0:.3,y1:.6}]},SW:{pose:dest.pose,registration:reg}}};
+assert.equal(recall(b,wallRec,"SW"),1);
+assert.equal(wallRec.views.SW.regions[0].feature.field,"windows");
+wallRec.views.SW.registration={...reg,floor:3};
+assert.equal(recall(b,wallRec,"SW"),0);
+assert.equal(wallRec.views.SW.regions.length,0);
+assert.equal(nearestStreet([{name:"Via",pts:[[2,1],[9,1]]}],5,2),"Via");
+assert.equal(nearestStreet([{name:"Via",pts:[[2,1],[9,1]]}],5,27),"");
+assert.equal(campusGuide({venues:[{kind:"lawyer"},{kind:"restaurant"}]}).venues.length,1);
+console.log("Ground and wall transfer, manual overrides, archived poses and street names OK");
+}

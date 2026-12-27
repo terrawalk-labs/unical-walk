@@ -1,3 +1,5 @@
+import {campusGuide} from "./campusGuide.js";
+import {onGround, flatSite, recall, repeatPose} from "./traceMemory.js";
 import {cornerFinder} from "./imageCorners.js";
 import {openOrbis} from "./orbisVideo.js";
 import "./survey.css";
@@ -9,7 +11,7 @@ const params = new URLSearchParams(window.location.search);
 const customApi = params.get("api") || "";
 const isLocalHost = ["127.0.0.1", "localhost"].includes(window.location.hostname);
 
-import {COMPASS, computePose, plan} from "./orbits.js";
+import {COMPASS, computePose as planPose, plan} from "./orbits.js";
 import {
   EARTH_TAB_NAME,
   asUrl,
@@ -147,6 +149,10 @@ function getBuilding(id) {
   return getEntity(id);
 }
 
+function computePose(b,dir,heading,options) {
+  return repeatPose(planPose(b,dir,heading,options),state.annotations.buildings?.[b.id],options);
+}
+
 function currentPoseOptions() {
   const tiltRaw = document.querySelector("#capture-tilt")?.value ?? "";
   const distRaw = document.querySelector("#capture-dist")?.value ?? "";
@@ -200,30 +206,45 @@ function buildingStatus(id) {
   return { status: "empty", photoCount: 0, tracedCount: 0 };
 }
 
-function persistLocal() {
+let saveQueue = Promise.resolve(), saveTimer;
+function persistLocal(autosave=true) {
+  if (state.localMode && autosave && !confirming && !batchRunning) {
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>saveToRepo(true),1800);
+  }
   try {
+    if (autosave) localStorage.setItem("unical_dirty","1");
     localStorage.setItem("unical_studio_annotations", JSON.stringify(state.annotations));
   } catch {
     toast("Memoria locale piena. Esporta le annotazioni prima di chiudere.", 6000);
   }
 }
 
-async function saveToRepo(silent = false) {
+function saveToRepo(silent=false) {
+  clearTimeout(saveTimer);
+  saveQueue=saveQueue.catch(()=>false).then(()=>writeSurvey(silent));
+  return saveQueue;
+}
+async function writeSurvey(silent) {
   if (!state.localMode) {
     if (!silent) openContribModal();
     return;
   }
+  const payload=JSON.stringify(state.annotations);
   const r = await fetch(`${state.apiBase}/api/annotations`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(state.annotations),
+    body: payload,
   }).catch(() => null);
   if (!r?.ok) {
-    toast("Annotazioni non salvate. Riprova con Salva.", 4500);
+    toast(r?.status===409 ? "Altra versione sul server. Esporta la bozza prima di ricaricare." : "Annotazioni non salvate. Riprova con Salva.", 6500);
     return false;
   }
+  const res = await r.json();
+  if(payload===JSON.stringify(state.annotations)) localStorage.removeItem("unical_dirty");
+  if (res.updated_at) state.annotations.updated_at=res.updated_at;
+  persistLocal(false);
   if (!silent) {
-    const res = await r.json();
     toast(`Salvato · ${res.buildings} edifici · ${res.lines} elementi`);
   }
   return true;
@@ -232,8 +253,8 @@ async function saveToRepo(silent = false) {
 function contribution() {
   return JSON.stringify(state.annotations,(key,value)=>key==="photo"?undefined:value,2);
 }
-function exportJson() {
-  const blob = new Blob([contribution()], { type: "application/json" });
+function exportJson(content) {
+  const blob = new Blob([typeof content==="string"?content:contribution()], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "annotations.json";
@@ -324,8 +345,21 @@ async function init() {
         fetch(`${state.apiBase}/api/survey-data`).then((r) => r.json()),
         fetch(`${state.apiBase}/api/campus-map`).then((r) => r.json()),
       ]);
-      state.mapData = cm;
+      state.mapData = campusGuide(cm);
       state.annotations = sd.annotations || state.annotations;
+      const backup=localStorage.getItem("unical_studio_annotations");
+      if (backup) {
+        try {
+          const draft=JSON.parse(backup);
+          const unseen=Object.keys(draft.buildings||{}).filter(id=>!state.annotations.buildings?.[id]);
+          if (unseen.length || localStorage.getItem("unical_dirty")==="1") {
+            const recovery=byId("recover-draft");
+            recovery.classList.remove("hidden");
+            recovery.onclick=()=>exportJson(JSON.stringify(draft,(k,v)=>k==="photo"?undefined:v,2));
+            toast("Bozza del browser disponibile. Scaricala prima di modificare la mappa.",7000);
+          }
+        } catch { /* The server copy remains available. */ }
+      }
       if (!state.annotations.buildings) state.annotations.buildings = {};
       state.localViews = sd.local_building_views || {};
     } else {
@@ -333,7 +367,7 @@ async function init() {
         fetch("./survey/survey_data.json").then((r) => r.json()),
         fetch("./survey/campus_map.json").then((r) => r.json()),
       ]);
-      state.mapData = cm;
+      state.mapData = campusGuide(cm);
       const draft = localStorage.getItem("unical_studio_annotations");
       state.annotations = draft ? JSON.parse(draft) : sd.annotations || state.annotations;
       if (!state.annotations.buildings) state.annotations.buildings = {};
@@ -349,7 +383,7 @@ async function init() {
   const qLat = parseFloat(params.get("lat"));
   const qLon = parseFloat(params.get("lon"));
   if (qBuilding) {
-    const target = state.mapData.buildings?.find(
+    const target = getEntity(qBuilding) || state.mapData.buildings?.find(
       (b) => b.id === qBuilding || b.name.toLowerCase() === qBuilding.toLowerCase()
     );
     if (target) {
@@ -357,6 +391,8 @@ async function init() {
       state.view.cy = target.lat;
       state.view.scale = Math.max(state.view.scale, 260000);
       openDrawer(target);
+      const meta=COMPASS.find(c=>c.dir===params.get("dir"));
+      if(meta) openTracer(target,computePose(target,meta.dir,meta.heading,currentPoseOptions()));
     }
   } else if (Number.isFinite(qLat) && Number.isFinite(qLon)) {
     state.view.cx = qLon;
@@ -1713,6 +1749,29 @@ function syncWallRegFromRegion(b, vrec, r, generated = false) {
   showSide(b);
 }
 
+async function recallShapes(b,view,dir) {
+  if (!b || !view || !state.tracerImg) return;
+  const record=ensureBuildingRecord(b.id);
+  const matches={};
+  if (state.localMode && flatSite(b) && view.source==="earth_auto") {
+    await Promise.all(Object.entries(record.views).map(async ([from,v])=>{
+      if (dir===from || !v.confirmed || v.source!=="earth_auto" || (!v.lines?.length && !v.regions?.some(r=>r.kind==="custom" && r.confirmed && !r.originId))) return;
+      try {
+        const res=await fetch(state.apiBase+"/api/ground-match",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.id,from,to:dir})});
+        if(res.ok) matches[from]=await res.json();
+      } catch { /* pose-only fallback */ }
+    }));
+  }
+  if(!current(b.id,dir) || view!==record.views[dir] || dragHandle || state.polyDraft.length) return;
+  const count=recall(b,record,dir,matches);
+  if(count) {
+    const n=Object.values(matches).reduce((sum,m)=>sum+(m.inliers||0),0);
+    toast(count+" sagome proposte"+(n?" · "+n+" corrispondenze sul piano":" · verifica la prospettiva"));
+    drawTracer();
+  }
+}
+
 function ensurePredictedRegions(b, vrec, img, forceReset = false) {
   if (!b || !vrec || !img) return;
   vrec.imageSize = [img.naturalWidth,img.naturalHeight];
@@ -1723,6 +1782,7 @@ function ensurePredictedRegions(b, vrec, img, forceReset = false) {
     const firstWall = vrec.regions?.find(r => r.kind === "wall" && rectify(r.pts));
     if (firstWall) syncWallRegFromRegion(b, vrec, firstWall, true);
   }
+  void recallShapes(b,vrec,state.tracerDir);
 }
 
 byId("tracer-save").onclick = () => saveToRepo(false);
@@ -1740,19 +1800,52 @@ byId("refine-image").onclick = () => {
   } catch { return toast("Impossibile leggere i pixel di questa immagine"); }
   if (!changes.length) return toast("Nessun nuovo angolo netto vicino alle proposte");
   pushUndo();
-  for (const [region,pts] of changes) region.pts=pts;
+  for (const [region,pts] of changes) {region.pts=pts; if(region.recalled) region.refined=true;}
   closeTracerMenus();
   persistLocal();
   drawTracer();
   toast("Controlla i punti proposti prima di verificarli. Ctrl+Z per annullare.");
 };
 
+for(const plane of ["ground","wall"]) {
+  byId("trace-"+plane).onclick=()=>{
+    const view=getActiveViewRec();
+    const region=view?.regions?.find(r=>r.id===state.selectedRegionId);
+    if(region?.kind!=="custom" || region.feature || region.originId)
+      return toast("Seleziona la sagoma originale nella foto dove l’hai disegnata.");
+    pushUndo();
+    region.plane=plane;
+    changedTrace(view);
+    closeTracerMenus();
+    toast("Conferma la vista per aggiornare la proiezione.");
+  };
+}
+
 byId("verify-region").onclick = () => {
   const view = getActiveViewRec();
   const region = view?.regions?.find(r => r.id === state.selectedRegionId);
   if (!region) return toast("Seleziona prima un’area");
+  const feature=region.feature;
+  if(region.pts.some(p=>p.some(n=>n<0||n>1))) return toast("Sagoma parzialmente fuori campo. Verifica solo i punti visibili.");
+  if(feature && feature.side!=null && feature.side!==view.registration?.side) {
+    if(view.registration?.manual || view.lines?.length || view.doors?.length || view.windows?.length)
+      return toast("La vista è allineata a un altro muro. Mantieni la sagoma come proposta.");
+    const wall=view.regions.find(r=>r.kind==="wall" && r.side===feature.side);
+    if(!wall || !rectify(wall.pts)) return toast("Allinea prima la parete corrispondente.");
+    syncWallRegFromRegion(getBuilding(state.selectedId),view,wall);
+    if(view.registration?.side!==feature.side) return toast("Parete diversa. Verifica prima l’allineamento.");
+  }
   pushUndo();
-  markMeasured(region);
+  if(feature) {
+    const {field,item}=feature;
+    if(!["doors","windows","lines"].includes(field))return;
+    const confirmed={...item,originId:region.originId,sourceDir:region.sourceDir};
+    if(field==="lines") [confirmed.p0,confirmed.p1]=region.pts;
+    else {confirmed.quad=region.pts;syncQuadBounds(confirmed)}
+    (view[field]??=[]).push(confirmed);
+    view.regions=view.regions.filter(r=>r!==region);
+    state.selectedRegionId=null;
+  } else markMeasured(region);
   view.confirmed = false;
   refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
   closeTracerMenus();
@@ -1763,8 +1856,13 @@ byId("verify-region").onclick = () => {
 
 byId("transfer-areas").onclick = () => {
   const record = ensureBuildingRecord(state.selectedId);
-  const copies = transferAreas(record.views,state.tracerDir);
-  if (!copies.length) return toast("Nessuna nuova area. Allinea lo stesso muro nelle due foto e conferma la prima.");
+  const b=getBuilding(state.selectedId);
+  const copies = flatSite(b) ? [] : transferAreas(record.views,state.tracerDir)
+    .filter(r=>!onGround(b,record.views[r.sourceDir].regions.find(v=>v.id===r.originId)));
+  if (!copies.length) {
+    closeTracerMenus();
+    return recallShapes(getBuilding(state.selectedId),getActiveViewRec(),state.tracerDir);
+  }
   pushUndo();
   const view = getActiveViewRec();
   (view.regions ??= []).push(...copies);
@@ -2403,11 +2501,14 @@ async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
         const basePose = t ? computePose(b, t.dir, t.heading, poseOpts) : computePose(b, ev.dir, 0, poseOpts);
         const pose = ev.actual_pose ? { ...basePose, actual: ev.actual_pose } : basePose;
         const record = ensureBuildingRecord(b.id);
+        const count=record.revisions?.length||0;
         archiveView(record,ev.dir);
+        const retake=ev.alignment && record.revisions?.length>count ?
+          {...ev.alignment,revision:record.revisions.at(-1).archivedAt} : undefined;
         record.views[ev.dir] = {
           photo: ev.path,
           source: "earth_auto",
-          pose,
+          retake,pose,
           lines: [],
           doors: [],
           windows: [],
@@ -2419,7 +2520,7 @@ async function captureViaLocalBrowser(b, targets, delayMs, onLabel) {
         updateGalleryLabel(b);
         onLabel?.(`Stop (${ev.index}/${ev.total} · ${ev.dir})`);
         if (state.tracerOpen && state.selectedId === b.id && state.tracerDir === ev.dir) {
-          loadTracerImg(b.id, ev.dir, ev.path);
+          openTracer(b,pose);
         }
       } else if (ev.event === "error") {
         throw Error(ev.error || "Acquisizione automatica non riuscita");
@@ -2439,7 +2540,7 @@ async function runBatchCapture() {
   const b = getBuilding(state.selectedId);
   if (!b) return;
   const missing = COMPASS.filter((c) => !viewPhotoRel(b.id, c.dir));
-  const targets = missing.length ? missing : (confirm("Tutte le 8 viste esistono già. Riacquisirle tutte? Le linee e porte verranno azzerate.") ? COMPASS : []);
+  const targets = missing.length ? missing : (confirm("Tutte le 8 viste esistono già. Riacquisirle tutte? Le geometrie precedenti restano nello storico.") ? COMPASS : []);
   if (!targets.length) return;
 
   batchRunning = true;
@@ -2522,7 +2623,7 @@ async function ingestTracerImage(file, source = "file") {
   const previous = viewState(id,dir);
   try {
     if (source === "tab") {
-      if (previous.linesN > 0 && !confirm("Sostituire la foto? Le linee e porte di questa vista verranno azzerate.")) {
+      if (previous.linesN > 0 && !confirm("Sostituire la foto? Le geometrie precedenti restano nello storico.")) {
         return;
       }
       const delayMs = byId("delay").checked ? 2000 : 0;
@@ -2806,6 +2907,8 @@ function findHandleAt(clientX, clientY) {
 
 function regionPalette(r) {
   const lbl = (r.label || "").toLowerCase();
+  if (/pratin|aiuol|verde|siepe/.test(lbl)) return {fill:"#5fbb5522",fillSel:"#66d45a55",stroke:"#91ee87"};
+  if (/marciapied|strada|asfalto/.test(lbl)) return {fill:"#ffbe4722",fillSel:"#ffbe4755",stroke:"#ffc76c"};
   if (r.kind === "ground" || lbl.includes("parcheggio") || lbl.includes("piazza")) return { fill: "rgba(56,189,248,0.16)", fillSel: "rgba(56,189,248,0.28)", stroke: "#38bdf8" };
   if (r.kind === "roof" || lbl.includes("tetto")) return { fill: "rgba(245,180,65,0.16)", fillSel: "rgba(245,180,65,0.26)", stroke: "#f5b441" };
   if (r.kind === "wall" || lbl.includes("parete") || lbl.includes("facciata")) return { fill: "rgba(224,108,84,0.14)", fillSel: "rgba(224,108,84,0.25)", stroke: "#e8846c" };
@@ -2829,10 +2932,11 @@ function drawTracer() {
 
   // 1. Named 3D-predicted / user-confirmed translucent regions (Tetto, Parete 1..N, custom areas)
   for (const r of vrec?.regions || []) {
-    if (!Array.isArray(r.pts) || r.pts.length < 3) continue;
+    if (!Array.isArray(r.pts) || r.pts.length < 2) continue;
     const pal = regionPalette(r);
     const isSel = r.id === state.selectedRegionId;
     ctx.save();
+    ctx.beginPath();ctx.rect(box.x,box.y,box.w,box.h);ctx.clip();
     ctx.beginPath();
     r.pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(...toPx(pt)) : ctx.lineTo(...toPx(pt)));
     ctx.closePath();
@@ -3147,11 +3251,11 @@ function deleteAtPoint(rawPt, clientX, clientY) {
     toast("Calibrazione parete rimossa · Ctrl+Z annulla");
     return true;
   }
-  const ri = (vrec.regions || []).findIndex((r) => Array.isArray(r.pts) && r.pts.length >= 3 && pointInQuad(px, py, r.pts));
+  const ri = h?.type==="region_pt" ? h.idx : (vrec.regions || []).findLastIndex((r) => Array.isArray(r.pts) && r.pts.length >= 3 && pointInQuad(px, py, r.pts));
   if (ri >= 0) {
     pushUndo();
     const removed = vrec.regions.splice(ri, 1)[0];
-    if (removed.kind !== "custom") {
+    if (removed.kind !== "custom" || removed.originId) {
       (vrec.hiddenRegions ??= []).push(removed.id);
       vrec.confirmed = false;
       refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
@@ -3314,6 +3418,7 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     pushUndo();
     const label = byId("trace-label")?.value.trim() || "";
     vrec.lines.push({
+      traceId:crypto.randomUUID(),
       kind: state.tracerTool === "line" ? "edge" : state.tracerTool,
       ...(label ? { label } : {}),
       ...(state.tracerTool==="volume"?{depth:Number(byId("depth").value)}:state.tracerTool==="line"?{}:{finish:byId("finish").value, width:Number(byId("run-width").value)||null,
@@ -3350,8 +3455,8 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
       const dx = rawPt[0] - dragHandle.startPt[0];
       const dy = rawPt[1] - dragHandle.startPt[1];
       r.pts = dragHandle.origPts.map(([ox, oy]) => [
-        Number(Math.min(1, Math.max(0, ox + dx)).toFixed(4)),
-        Number(Math.min(1, Math.max(0, oy + dy)).toFixed(4)),
+        Number((ox+dx).toFixed(4)),
+        Number((oy+dy).toFixed(4)),
       ]);
       markMeasured(r,null,"estimate");
       vrec.confirmed = false;
@@ -3430,6 +3535,7 @@ function finishDrag() {
     const label = byId("trace-label")?.value.trim() || "";
     const quad = makeQuadFromDrag(state.doorStart, state.cursorNorm, vrec?.registration?.corners);
     const rect = {
+      traceId:crypto.randomUUID(),
       ...(label ? { label } : {}),
       quad,
     };
@@ -3526,6 +3632,7 @@ async function refreshTriageBadge() {
 function filteredTriageItems() {
   const f = triage.filter;
   if (f === "all") return triage.items;
+  if (f === "bridge") return triage.items.filter(it=>it.bridge_reference);
   if (f === "pending" || f === "approved") return triage.items.filter((it) => it.status === f);
   return triage.items.filter((it) => it.scope === f);
 }
@@ -3578,6 +3685,8 @@ function renderTriage() {
   triageEls.img.classList.remove("hidden");
   triageEls.filename.textContent = item.filename || item.path;
   triageEls.source.textContent = `${item.is_pano ? "Panoramica 360°" : "Foto 2D (non 360°)"} · ${item.scope} · ${item.license || "—"}`;
+  if(item.station_m!=null) triageEls.source.textContent+=" · Ponte "+item.station_m+" m";
+  if(item.captured_at) triageEls.source.textContent+=" · "+new Date(item.captured_at).toLocaleDateString("it-IT");
   triageEls.res.textContent = "Caricamento...";
   triageEls.res.classList.remove("warn");
   triageEls.coords.textContent =

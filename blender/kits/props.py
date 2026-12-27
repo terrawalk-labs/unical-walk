@@ -110,7 +110,7 @@ def build_trees_batch(trees: list[dict], mats: dict, collection: bpy.types.Colle
                 _add_limb(bm, top_pt, tip, 0.14 * s, 0.08 * s, 5, 0)
                 _add_foliage_blob(bm, tip + Vector((0, 0, 0.45 * s)), 2.8 * s, 2.6 * s, 1.15 * s, seed + b_i * 2.3, 2, subdiv=1)
             # Flat broad central crown + upper sun cap
-            _add_foliage_blob(bm, top_pt + Vector((0, 0, 1.85 * s)), 4.7 * s, 4.4 * s, 1.35 * s, seed + 5.1, 2, subdiv=2)
+            _add_foliage_blob(bm, top_pt + Vector((0, 0, 1.85 * s)), 4.7 * s, 4.4 * s, 1.35 * s, seed + 5.1, 2, subdiv=1)
             _add_foliage_blob(bm, top_pt + Vector((ca * 0.8 * s, sa * 0.8 * s, 2.55 * s)), 3.1 * s, 2.9 * s, 0.95 * s, seed + 7.7, 2, subdiv=1)
         else:
             # Oak: flared trunk + 3 primary limbs + 6 overlapping irregular foliage clusters
@@ -127,7 +127,7 @@ def build_trees_batch(trees: list[dict], mats: dict, collection: bpy.types.Colle
                     limb_tip + Vector((math.cos(ang + 0.6) * 0.9 * s, math.sin(ang + 0.6) * 0.9 * s, 1.45 * s)),
                     1.65 * s, 1.55 * s, 1.35 * s, seed + b_i * 3.4, 1, subdiv=1,
                 )
-            _add_foliage_blob(bm, fork + Vector((0, 0, 2.8 * s)), 2.75 * s, 2.6 * s, 2.1 * s, seed + 8.3, 1, subdiv=2)
+            _add_foliage_blob(bm, fork + Vector((0, 0, 2.8 * s)), 2.75 * s, 2.6 * s, 2.1 * s, seed + 8.3, 1, subdiv=1)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("UniCal_Trees_Mesh")
@@ -308,4 +308,42 @@ def build_benches_batch(benches: list[dict], mats: dict, collection: bpy.types.C
         obj.data.materials.append(m)
     collection.objects.link(obj)
     print(f"[props] Built {len(benches)} real OSM benches")
+    return [obj]
+
+
+def build_viale(roads, terrain, mats, collection):
+    from kits.south_entrance import _sample_terrain, _add_box_between
+    bm = bmesh.new()
+    junctions = [Vector(p) for r in roads if r['name'] != 'Viale delle Scienze'
+                 for p in (r['points'][0],r['points'][-1])]
+    for road in roads:
+        if road['name'] != 'Viale delle Scienze' or road['kind'] != 'road':
+            continue
+        pts = list(map(Vector,road['points']))
+        for a,b in zip(pts,pts[1:]):
+            if (a-b).length<.5:
+                continue
+            normal = Vector((b.y-a.y,a.x-b.x,0)).normalized()
+            # Approximate campus-facing verge only. Leave side accesses clear.
+            if normal.x>0:
+                normal.negate()
+            def border(offset,h):
+                for v in (a,b):
+                    q = v+normal*(road['width']/2+offset)
+                    q.z = _sample_terrain(terrain,q.x,q.y)+h
+                    yield q
+            if any((v-(a+b)/2).length < 8 for v in junctions):
+                continue
+            _add_box_between(bm,*border(1.7,-.015),2.35,.24,0)
+            _add_box_between(bm,*border(2.87,.08),.14,.20,1)
+            _add_box_between(bm,*border(.37,.32),.62,.65,2)
+            _add_box_between(bm,*border(.37,.66),.48,.13,2)
+    mesh = bpy.data.meshes.new("Viale_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("Viale_delle_Scienze",mesh)
+    for m in ("asphalt","concrete","hedge_dark"):
+        mesh.materials.append(mats[m])
+    apply_box_uv(obj,scale=.24)
+    collection.objects.link(obj)
     return [obj]

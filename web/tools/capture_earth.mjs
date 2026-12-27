@@ -31,7 +31,7 @@ function parseEarthUrl(url) {
   if (!m) return null;
   const nums = m.slice(1).map(Number);
   if (!nums.every(Number.isFinite)) return null;
-  const [lat, lon, alt_m, dist_m, fov_deg, heading_deg, tilt_deg] = nums;
+  const [lat, lon, alt_m, dist_m, fov_deg, heading_deg, tilt_deg, roll_deg] = nums;
   return {
     lat: Number(lat.toFixed(7)),
     lon: Number(lon.toFixed(7)),
@@ -40,6 +40,7 @@ function parseEarthUrl(url) {
     fov_deg: Number(fov_deg.toFixed(2)),
     heading_deg: Number(heading_deg.toFixed(2)),
     tilt_deg: Number(tilt_deg.toFixed(2)),
+    roll_deg: Number(roll_deg.toFixed(2)),
   };
 }
 
