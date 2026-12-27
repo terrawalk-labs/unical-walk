@@ -1,3 +1,10 @@
+# [1.18.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.17.0...v1.18.0) (2026-12-27)
+
+
+### Features
+
+* recover survey scale from AprilTags and refine multiview geometry ([54aa401](https://github.com/terrawalk-labs/unical-walk/commit/54aa4016f03fbd69c501a69c21adc11022b28292))
+
 # [1.17.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.16.0...v1.17.0) (2026-12-26)
 
 
