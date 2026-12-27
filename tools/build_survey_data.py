@@ -475,6 +475,27 @@ def generate(include_local_photos: bool = False) -> dict:
         annotations["buildings"] = {}
 
     local_views = _scan_private_building_views() if include_local_photos else {}
+    # Background captures append a pose next to the JPEG. Reading them here
+    # avoids rewriting a survey while a human has the editor open.
+    for bid, photos in local_views.items():
+        for direction, rel in photos.items():
+            if direction in annotations["buildings"].get(bid, {}).get("views", {}):
+                continue
+            image = ROOT / rel
+            sidecar = image.with_suffix(image.suffix + ".json")
+            try:
+                if not sidecar.is_file() or sidecar.stat().st_mtime_ns < image.stat().st_mtime_ns:
+                    continue
+                pose = json.loads(sidecar.read_text())
+                if pose["dir"] != direction or not all(math.isfinite(pose["actual"][k]) for k in
+                        ("lat", "lon", "alt_m", "dist_m", "heading_deg", "tilt_deg")):
+                    continue
+            except (OSError, KeyError, TypeError, ValueError):
+                continue
+            record = annotations["buildings"].setdefault(bid, {})
+            record.setdefault("views", {})[direction] = {
+                "source": "earth_auto", "pose": pose, "lines": [], "doors": [], "windows": []
+            }
     campus_map = build_campus_map_json()
 
     progress: dict[str, dict] = {}
