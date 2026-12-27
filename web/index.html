@@ -30,7 +30,7 @@
       </div>
     </div>
 
-    <div id="navigator" hidden><b></b><span></span></div>
+    <div id="navigator"><div id="tape"></div><span></span></div>
     <aside id="hud">
       <header class="hud-header">
         <div>
@@ -60,8 +60,8 @@
               <span>Orbita</span>
             </button>
           </div>
-          <button id="nav-toggle" class="mini-btn" type="button" aria-pressed="false">Navigatore · N</button>
-          <p id="mode-hint" class="hint">Click scena: mouse-look · M mappa · H menù · R respawn</p>
+
+
         </section>
 
         <section id="car-telemetry" class="telemetry hidden">
@@ -71,9 +71,9 @@
 
         <section id="omino-controls" class="telemetry-col">
           <div class="telemetry">
-            <span id="view-label">1ª Persona</span>
+            <button id="toggle-fpv" class="mini-btn" title="Cambia prospettiva"><span id="view-label">1ª Persona</span> ⇄</button>
             <div class="mini-group">
-              <button id="toggle-fpv" class="mini-btn" type="button" title="Cambia 1ª/3ª (V)">V</button>
+
               <button id="lock-pointer-btn" class="mini-btn" type="button" title="Blocca mouse (F)">
                 <svg class="ico sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
               </button>
@@ -103,7 +103,29 @@
           <div id="preset-list" class="preset-grid"></div>
         </details>
 
-        <details class="hud-details">
+            <div class="stats">
+              <span>Triangoli <strong id="stat-tris">—</strong></span>
+              <span>Draw <strong id="stat-calls">—</strong></span>
+              <span>FPS <strong id="stat-fps">—</strong></span>
+            </div>
+        <div id="survey-status"></div>
+        <button id="export-survey" class="mini-btn hidden">Esporta rilievi 3D · GLB</button>
+        <button id="btn-share-pos" class="mini-btn link-btn" type="button">
+          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+          <span>Condividi posto</span>
+        </button>
+        <button data-panel="exports" class="mini-btn link-btn"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Esporta</button>
+        <button data-panel="contribute" class="mini-btn link-btn"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Contribuisci a migliorare la mappa</button>
+        <a id="hud-survey-link" class="mini-btn link-btn" href="./survey.html">
+          <svg class="ico sm" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></svg>
+          <span>Studio Dati</span>
+        </a>
+      </div>
+    </aside>
+
+    <button id="settings-btn" class="mini-btn" data-panel="settings"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 4h4v6H9zM13 14h4v6h-4z"/></svg> Impostazioni</button>
+    <dialog id="settings"><form method="dialog"><strong>Impostazioni</strong><button class="mini-btn" aria-label="Chiudi">✕</button></form>
+          <p id="mode-hint" class="hint">Click scena: mouse-look · M mappa · H menù · R respawn</p>        <details class="hud-details">
           <summary>Visuale, luce e qualità</summary>
           <div class="details-body">
             <div>
@@ -145,35 +167,35 @@
           </div>
         </details>
         <details class="hud-details">
-          <summary>Livelli della mappa e prestazioni</summary>
+          <summary>Livelli della mappa</summary>
           <div class="details-body">
             <div>
               <div id="zone-list" class="zone-grid"></div>
             </div>
-            <div class="stats">
-              <span>Triangoli <strong id="stat-tris">—</strong></span>
-              <span>Draw <strong id="stat-calls">—</strong></span>
-              <span>FPS <strong id="stat-fps">—</strong></span>
-            </div>
+
           </div>
         </details>
 
-        <div id="survey-status"></div>
-        <button id="export-survey" class="mini-btn hidden">Esporta rilievi 3D · GLB</button>
-        <button id="btn-share-pos" class="mini-btn link-btn" type="button">
-          <svg class="ico sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
-          <span>Condividi posto</span>
-        </button>
-        <a id="hud-survey-link" class="mini-btn link-btn" href="./survey.html">
-          <svg class="ico sm" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/></svg>
-          <span>Studio Dati</span>
-        </a>
-      </div>
-    </aside>
 
+    </dialog>
+    <dialog id="exports">
+      <form method="dialog"><strong>Esporta campus</strong><button class="mini-btn" aria-label="Chiudi">✕</button></form>
+      <p>Scena GLB in metri con i livelli visibili, materiali e texture. In Unity usa un importatore glTF. Per cambiare i livelli apri Impostazioni.</p>
+      <div id="formats" class="btn-row"><button>Blender</button><button>Unity</button><button>Unreal</button><button>Godot</button></div>
+      <p id="export-info" role="status">Formato comune glTF 2.0. Le geometrie sono raggruppate per zona.</p>
+      <a href="./models/unical_campus.glb" download>Scarica originale Web · Draco</a>
+      <a href="./models/manifest.json" download>Metadati e posizioni alberi</a>
+    </dialog>
+    <dialog id="contribute">
+      <form method="dialog"><strong>Contribuisci a migliorare la mappa</strong><button class="mini-btn" aria-label="Chiudi">✕</button></form>
+      <p>Indica zona, cubo e piano. Fotografa ogni lato da più posizioni oppure gira un video lento e continuo. Mantieni gli stessi spigoli in vista mentre ti sposti, poi avvicinati a porte, scale e marciapiedi.</p>
+      <p>Se puoi, usa <a href="https://github.com/terrawalk-labs/orbiscam" target="_blank" rel="noopener">OrbisCam</a> per conservare coordinate e sensori. Invia il pacchetto originale come file o con un link Drive riservato. La compressione può rimuovere i metadati.</p>
+      <p>Evita volti, targhe e dati privati. Le issue sono pubbliche.</p>
+      <div class="btn-row"><a href="mailto:pierpaolospadafora@proton.me">Email</a><a href="https://t.me/pierspad" target="_blank" rel="noopener">Telegram</a><a href="https://github.com/terrawalk-labs/unical-walk/issues/new" target="_blank" rel="noopener">GitHub</a></div>
+    </dialog>
     <button id="restore-hud" class="mini-btn" title="Mostra interfaccia (U)">U · Mostra HUD</button>
     <div id="crosshair" aria-hidden="true"></div>
-    <div id="fps-prompt" class="hidden">Click scena per mouse-look · <strong>M</strong> Mappa · <strong>H</strong> Menù · <strong>U</strong> HUD · <strong>V</strong> 1ª/3ª · <strong>L</strong> Livello · <strong>R</strong> Respawn</div>
+    <div id="fps-prompt" class="hidden">Click scena per mouse-look · <strong>M</strong> Mappa · <strong>H</strong> Menù · <strong>U</strong> HUD · <strong>L</strong> Livello · <strong>R</strong> Respawn</div>
 
     <div id="touch-controls" class="hidden" aria-hidden="true">
       <div id="touch-stick-zone">
@@ -193,12 +215,12 @@
           <strong>Condividi questa posizione</strong>
           <button id="share-close" class="mini-btn" type="button" aria-label="Chiudi">✕</button>
         </div>
-        <div id="share-coords" class="share-coords">—</div>
+        <img id="postcard" alt="Vista della posizione selezionata"><div id="share-coords" class="share-coords">—</div>
         <div class="share-actions">
-          <button id="share-copy-3d" class="landing-btn primary" type="button">Copia link 3D</button>
-          <a id="share-open-osm" class="landing-btn secondary" href="#" target="_blank" rel="noopener">Apri OpenStreetMap</a>
-          <a id="share-open-gmaps" class="landing-btn secondary" href="#" target="_blank" rel="noopener">Apri Google Maps</a>
-          <button id="share-copy-json" class="landing-btn secondary" type="button">Copia coordinate JSON</button>
+          <button id="share-copy-3d" class="landing-btn primary" type="button"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l3-3m-4-8 3-3a4 4 0 0 1 6 6l-2 2"/></svg><span>Copia link UniCal Walk</span></button>
+          <a id="share-open-osm" class="landing-btn secondary" href="#" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><span>OpenStreetMap</span></a>
+          <a id="share-open-gmaps" class="landing-btn secondary" href="#" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13ZM9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg><span>Google Maps</span></a>
+          <button id="share-copy-json" class="landing-btn secondary" type="button"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3H4v18h4m8-18h4v18h-4M9 12h6"/></svg><span>Copia coordinate JSON</span></button>
         </div>
       </div>
     </div>

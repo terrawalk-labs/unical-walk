@@ -1107,6 +1107,11 @@ document.querySelector("#restore-hud").onclick=toggleInterface;
 
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
+  if(document.querySelector("dialog[open]")) return;
+  if(!shareModal.classList.contains("hidden")){
+    if(e.code==="Escape") shareModal.classList.add("hidden");
+    return;
+  }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
     e.preventDefault();
   }
@@ -1120,7 +1125,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyV" && mode === "omino") toggleFpv();
   if (e.code === "KeyF" && mode === "omino") togglePointerLock();
   if (e.code === "KeyM") setMinimapExpanded(!mmExpanded);
-  if (e.code === "KeyN") navToggle.click();
+
   if (e.code === "KeyH") toggleHudCollapse();
   if (e.code === "Escape" && mmExpanded) setMinimapExpanded(false);
   if (e.code === "KeyR") resetActiveSpawn();
@@ -1247,7 +1252,7 @@ function setMode(next) {
   updateFpsPrompt();
 
   if (mode === "omino") {
-    modeHint.innerHTML = `<kbd>WASD</kbd> muovi · <kbd>Shift</kbd> corri · <kbd>Spazio</kbd> salta · <kbd>Click</kbd> guarda · <kbd>V</kbd> 1ª/3ª · <kbd>L</kbd> ponte · <kbd>M</kbd> mappa · <kbd>R</kbd> respawn`;
+    modeHint.innerHTML = `<kbd>WASD</kbd> muovi · <kbd>Shift</kbd> corri · <kbd>Spazio</kbd> salta · <kbd>Click</kbd> guarda · <kbd>L</kbd> ponte · <kbd>M</kbd> mappa · <kbd>R</kbd> respawn`;
     if (camera.near !== 0.12) { camera.near = 0.12; camera.updateProjectionMatrix(); }
   } else if (mode === "car") {
     if (document.pointerLockElement) document.exitPointerLock?.();
@@ -1463,8 +1468,9 @@ function getCurrentShareInfo() {
   const { lat, lon } = worldToLatLon(p.x, p.z);
   const refElev = manifest?.ref_elevation_m ?? 193.03;
   const altAsl = Number((refElev + p.y).toFixed(1));
-  const url3d = new URL(window.location.href);
-  url3d.search = "";
+  const url3d = new URL("https://terrawalk-labs.github.io/unical-walk/");
+  url3d.searchParams.set("y",p.y.toFixed(2));
+  if(mode==="omino") url3d.searchParams.set("yaw",ominoState.camYaw.toFixed(4));
   url3d.searchParams.set("lat", lat.toFixed(6));
   url3d.searchParams.set("lon", lon.toFixed(6));
   url3d.searchParams.set("mode", mode);
@@ -1482,11 +1488,20 @@ function getCurrentShareInfo() {
     gmapsUrl,
   };
 }
+for(const btn of document.querySelectorAll("[data-panel]")) btn.onclick=()=>{
+  document.exitPointerLock?.();
+  keys.clear();
+  document.getElementById(btn.dataset.panel).showModal();
+};
+let snapshot;
 btnSharePos?.addEventListener("click", () => {
   if (document.pointerLockElement) document.exitPointerLock?.();
-  const info = getCurrentShareInfo();
+  keys.clear();
+  const info = snapshot = getCurrentShareInfo();
+  renderer.render(scene,camera);
+  document.querySelector("#postcard").src=renderer.domElement.toDataURL("image/jpeg",.85);
   if (shareCoordsEl) {
-    shareCoordsEl.textContent = `${info.lat.toFixed(6)}, ${info.lon.toFixed(6)} · ~${info.alt_asl_m} m s.l.m. (${info.mode})`;
+    shareCoordsEl.textContent = placeName({x:info.local_xyz_m[0],y:info.local_xyz_m[1],z:info.local_xyz_m[2]})+" · "+`${info.lat.toFixed(6)}, ${info.lon.toFixed(6)} · ~${info.alt_asl_m} m s.l.m. (${info.mode})`;
   }
   if (shareOpenOsm) shareOpenOsm.href = info.osmUrl;
   if (shareOpenGmaps) shareOpenGmaps.href = info.gmapsUrl;
@@ -1496,18 +1511,17 @@ shareCloseBtn?.addEventListener("click", () => shareModal?.classList.add("hidden
 shareModal?.addEventListener("click", (e) => {
   if (e.target === shareModal) shareModal.classList.add("hidden");
 });
-shareCopy3dBtn?.addEventListener("click", async () => {
-  const info = getCurrentShareInfo();
-  await navigator.clipboard?.writeText(info.url3d).catch(() => {});
-  shareCopy3dBtn.textContent = "Link copiato!";
-  setTimeout(() => (shareCopy3dBtn.textContent = "Copia link 3D"), 1400);
-});
-shareCopyJsonBtn?.addEventListener("click", async () => {
-  const info = getCurrentShareInfo();
-  await navigator.clipboard?.writeText(JSON.stringify(info, null, 2)).catch(() => {});
-  shareCopyJsonBtn.textContent = "JSON copiato!";
-  setTimeout(() => (shareCopyJsonBtn.textContent = "Copia coordinate JSON"), 1400);
-});
+for(const button of [shareCopy3dBtn,shareCopyJsonBtn]){
+  const label=button.querySelector("span"), original=label.textContent;
+  button.onclick=async()=>{
+    const data=button===shareCopy3dBtn?snapshot.url3d:JSON.stringify(snapshot,null,2);
+    try {
+      await navigator.clipboard.writeText(data);
+      label.textContent="Copiato!";
+      setTimeout(()=>label.textContent=original,1400);
+    } catch { window.prompt("Copia manualmente",data); }
+  };
+}
 
 renderer.domElement.addEventListener("wheel", (e) => {
   if (mode === "omino" && !fpv) {
@@ -1557,7 +1571,7 @@ function prepareMinimapData(cm) {
   for (const bl of cm.buildings || []) {
     if (!bl.ring || bl.ring.length < 3) continue;
     const [cx, cz] = proj(bl.lon, bl.lat);
-    buildings.push({ name: bl.name, category: bl.category, cx, cz, ...withBox(bl.ring) });
+    buildings.push({ name: bl.name, dept: bl.dept_full || bl.department, category: bl.category, cx, cz, ...withBox(bl.ring) });
   }
   const treesMapped = [];
   const treesOther = [];
@@ -2121,6 +2135,7 @@ btnEnterExplore?.addEventListener("click", () => {
 });
 
 const query = new URLSearchParams(location.search);
+if(query.has("lat")&&query.has("lon")) btnEnterExplore.click();
 const previewId = query.get("preview");
 let focusSurvey = null;
 async function addSurvey(zoneGroups) {
@@ -2264,6 +2279,44 @@ async function init() {
       if (tg) zoneGroups.set("UniCal_Trees", [tg]);
     }
 
+    for(const button of document.querySelectorAll("#formats button")){
+      button.onclick=async()=>{
+        const status=document.querySelector("#export-info");
+        const controls=document.querySelectorAll("#formats button");
+        controls.forEach(b=>b.disabled=true);
+        status.textContent="Preparazione GLB…";
+        try {
+          const {GLTFExporter}=await import("three/examples/jsm/exporters/GLTFExporter.js");
+          const model=new THREE.Group();
+          for(const child of root.children) if(child.visible) model.add(child.clone());
+          if(treesRootGroup?.visible){
+            const trees=new THREE.Group();
+            trees.name="Alberi";
+            model.add(trees);
+            const prototypes=["Oak","Pine","Cypress"].map(k=>root.getObjectByName("Proto_Tree_"+k+"_LOD0"));
+            for(const [x,y,z,yaw,scale,k] of manifest.tree_instances){
+              if(!prototypes[k]) continue;
+              const tree=prototypes[k].clone();
+              tree.visible=true;
+              tree.position.set(x,y,z);
+              tree.rotation.set(0,yaw,0);
+              tree.scale.setScalar(scale);
+              trees.add(tree);
+            }
+          }
+          const data=await new GLTFExporter().parseAsync(model,{binary:true});
+          const a=document.createElement("a");
+          a.href=URL.createObjectURL(new Blob([data],{type:"model/gltf-binary"}));
+          a.download="UniCal-"+button.textContent+".glb";
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+          status.textContent="GLB pronto · "+(data.byteLength/1048576).toFixed(1)+" MiB";
+        }catch(error){
+          console.error(error);
+          status.textContent="Esportazione fallita. Prova con meno livelli.";
+        }finally{controls.forEach(b=>b.disabled=false);}
+      };
+    }
     try { await addSurvey(zoneGroups); } catch (error) {
       console.error(error);
       document.querySelector("#survey-status").textContent="Rilievi non disponibili";
@@ -2331,14 +2384,21 @@ async function init() {
       const qLon = parseFloat(query.get("lon"));
       if (Number.isFinite(qLat) && Number.isFinite(qLon)) {
         const w = latLonToWorld(qLat, qLon);
-        const gy = groundHeightAt(w.x, w.z, 260);
+        const y=parseFloat(query.get("y"));
+        const sharedY=Number.isFinite(y)&&Math.abs(y)<200;
+        const gy = groundHeightAt(w.x,w.z,sharedY?y+.6:260) ?? groundHeightAt(w.x,w.z,260);
         if (gy !== null) {
           ominoState.pos.set(w.x, gy, w.z);
           ominoState.smoothEyeY = gy + 1.68;
           omino.position.copy(ominoState.pos);
-          if (query.get("mode") === "orbit") {
+          const yaw=parseFloat(query.get("yaw"));
+          if(Number.isFinite(yaw)) ominoState.camYaw=ominoState.targetCamYaw=yaw%(2*Math.PI);
+          if(query.get("mode")==="car"){
+            carState.pos.copy(ominoState.pos);
+            setMode("car");
+          } else if (query.get("mode") === "orbit") {
             setMode("orbit");
-            orbit.target.set(w.x, gy + 4, w.z);
+            orbit.target.set(w.x, sharedY?y:gy+4, w.z);
             camera.position.set(w.x + 55, gy + 38, w.z + 55);
             orbit.update();
           }
@@ -2711,34 +2771,50 @@ function updateOrbit(dt) {
 }
 
 const nav=document.querySelector("#navigator");
-const navToggle=document.querySelector("#nav-toggle");
-navToggle.onclick=()=>{
-  nav.hidden=!nav.hidden;
-  navToggle.setAttribute("aria-pressed",String(!nav.hidden));
-};
+const tape=document.createElement("div");
+nav.firstElementChild.append(tape);
+for(let d=-90;d<=450;d+=5){
+  const tick=document.createElement("i");
+  tick.style.left=d/120*100+"%";
+  if(d%45===0) tick.textContent=["N","NE","E","SE","S","SO","O","NO"][(d+360)%360/45];
+  tape.append(tick);
+}
 const bearingVector=new THREE.Vector3();
 let lastNav=-Infinity;
-function updateNavigator() {
-  const now=performance.now();
-  if(nav.hidden || !minimapData || now-lastNav<160)return;
-  lastNav=now;
-  const pos=mode==="omino"?ominoState.pos:mode==="car"?carState.pos:orbit.target;
-  camera.getWorldDirection(bearingVector);
-  const deg=(Math.round(Math.atan2(bearingVector.x,-bearingVector.z)*180/Math.PI)+360)%360;
-  const label=["N","NE","E","SE","S","SO","O","NO"][Math.round(deg/45)%8];
+function placeName(pos){
+  if(!minimapData) return "Campus UniCal";
+  let best=Infinity, name="";
+  for(const b of minimapData.buildings){
+    if(!b.name) continue;
+    const dist=Math.hypot(pos.x-b.cx,pos.z-b.cz);
+    if(dist>=best || dist>(b.category==="cubo"?34:24)) continue;
+    best=dist;
+    name=b.category==="cubo"?"Cubo "+b.name+(b.dept?" · "+b.dept:""):b.name;
+  }
   const deck=deckAt(pos);
-  let street=nearestStreet(minimapData.roads,pos.x,pos.z);
-  if(deck && Math.abs(pos.y-deck.upper)<2.5) street="Ponte Pietro Bucci · scoperto";
-  else if(deck?.lower!=null && Math.abs(pos.y-deck.lower)<2.5) street="Ponte Pietro Bucci · coperto";
-  nav.firstElementChild.textContent=label+" "+deg+"°";
-  nav.lastElementChild.textContent=street||"Campus UniCal";
+  if(deck && Math.abs(pos.y-deck.upper)<2.5) return "Ponte scoperto"+(name?" · "+name:"");
+  if(deck?.lower!=null && Math.abs(pos.y-deck.lower)<2.5) return "Ponte coperto"+(name?" · "+name:"");
+  if(!name) for(const v of minimapData.venues){
+    const dist=Math.hypot(pos.x-v.x,pos.z-v.z);
+    if(v.label && dist<best && dist<22){name=v.label;best=dist;}
+  }
+  return name||nearestStreet(minimapData.roads,pos.x,pos.z)||"Campus UniCal";
+}
+function updateNavigator() {
+  camera.getWorldDirection(bearingVector);
+  const deg=(Math.atan2(bearingVector.x,-bearingVector.z)*180/Math.PI+360)%360;
+  tape.style.transform="translateX("+(-deg/120*100)+"%)";
+  const now=performance.now();
+  if(now-lastNav<150)return;
+  lastNav=now;
+  nav.lastElementChild.textContent=placeName(mode==="omino"?ominoState.pos:mode==="car"?carState.pos:orbit.target);
 }
 
 function animate() {
   requestAnimationFrame(animate);
   const elapsed=clock.getDelta();
   const dt=Math.min(.12,elapsed);
-  if (!ready) return;
+  if (!ready || document.querySelector("#exports[open], #contribute[open], #share-modal:not(.hidden)")) return;
   grassUniforms.uTime.value += dt;
 
   if (mode === "omino") {
