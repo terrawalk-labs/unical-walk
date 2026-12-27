@@ -1,3 +1,10 @@
+# [1.20.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.19.0...v1.20.0) (2026-12-27)
+
+
+### Features
+
+* grade classroom courts and rebuild suspended halls, glazing and pedestrian routes ([17af9c1](https://github.com/terrawalk-labs/unical-walk/commit/17af9c17a79c4abb0552e3ae6f838c8640a26b5a))
+
 # [1.19.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.18.0...v1.19.0) (2026-12-27)
 
 
