@@ -11,6 +11,34 @@ export function openOrbis({api, dirs, source, area, save}) {
   const abort = new AbortController();
   let result, tracked, busy = false;
 
+  let stations = [], origin;
+  function measure(setOrigin = false) {
+    if (!stations.length) return;
+    const time = Number(start.value);
+    const current = stations.reduce((a,b)=>Math.abs(a[0]-time)<=Math.abs(b[0]-time)?a:b);
+    const label = el("distance");
+    const missing = Math.abs(current[0]-time) > .5 || !start.reportValidity();
+    el("origin").disabled = missing;
+    if (missing) {
+      label.textContent = "Nessuna posa entro mezzo secondo.";
+      return;
+    }
+    if (setOrigin) origin = current;
+    const [t,x,y,z,e,n] = origin;
+    const dx=current[1]-x, dy=current[2]-y, dz=current[3]-z;
+    const horizontal = Math.hypot(e,n);
+    const axis = (value,positive,negative) => Math.abs(value).toFixed(2)+" m "+(value<0?negative:positive);
+    const parts = [t.toFixed(2)+" → "+current[0].toFixed(2)+" s",
+      Math.hypot(dx,dy,dz).toFixed(2)+" m in linea retta"];
+    if (horizontal>.2) {
+      parts.push(axis((dx*e+dy*n)/horizontal,"avanti","indietro"),
+        axis((dx*n-dy*e)/horizontal,"a destra","a sinistra"));
+    }
+    parts.push(axis(dz,"in su","in giù"));
+    label.textContent = parts.join(" · ");
+  }
+  el("origin").onclick = ()=>measure(true);
+
   async function post(data) {
     const response = await fetch(api+"/api/orbis-video", {
       method:"POST", headers:{"Content-Type":"application/json"},
@@ -53,7 +81,10 @@ export function openOrbis({api, dirs, source, area, save}) {
     ctx.strokeStyle="#54dcb0";
     ctx.lineWidth=2;
     ctx.beginPath();
-    for (const point of points) ctx.lineTo(...xy(point));
+    for (const point of points) {
+      if (point[2]) ctx.moveTo(...xy(point));
+      else ctx.lineTo(...xy(point));
+    }
     ctx.stroke();
     for (const [point,color] of [[points[0],"#fff"],[points.at(-1),"#ff9b67"]]) {
       ctx.fillStyle=color;
@@ -76,14 +107,26 @@ export function openOrbis({api, dirs, source, area, save}) {
     }
     const gps=job.reference==="campus_xy";
     report.textContent=job.count+"/"+job.selected+" pose · "+(job.start/1e6).toFixed(1)+"–"+(job.end/1e6).toFixed(1)+" s · "+
-      (gps ? "scarto GPS RMS "+job.diagnostics.gps_rms_m.toFixed(2)+" m" : "metri relativi · GPS insufficiente")+
+      (gps ? "scarto GPS RMS "+job.diagnostics.gps_rms_m.toFixed(2)+" m" : job.source==="apriltag" ? "scala AprilTag · coordinate locali" : job.source==="markers" ? "scala dai marker · coordinate locali" : "metri relativi · GPS insufficiente")+
       " · partenza bianca, arrivo arancione";
+    const tags=job.diagnostics?.apriltag, gaps=job.diagnostics?.gaps_s || [];
+    if (tags?.scale) report.textContent+=" · "+Object.keys(tags.tags).join(", ")+(tags.pair_scale?" · centri misurati":" · lato misurato");
+    if (tags?.warning) report.textContent+=" · "+tags.warning;
+    if (gaps.length) report.textContent+=" · "+gaps.length+" intervalli senza pose oltre 1 s. Riprendi con più sovrapposizione vicino a "+gaps.slice(0,3).map(([a,b])=>a+"–"+b+" s").join(", ");
+    const weak=(job.diagnostics?.passes || []).filter(p=>p.weak && p.confirmed);
+    if (weak.length) report.textContent+=" · Poche pose nei passaggi "+weak.map(p=>p.step+1).join(", ");
     showPath(job.preview);
+    stations = job.stations || [];
+    origin = stations[0];
+    el("measure").classList.toggle("hidden", !stations.length);
+    measure();
     el("anchor").classList.toggle("hidden",!gps);
   }
   async function info() {
     report.textContent="";
     path.hidden=true;
+    stations = [];
+    el("measure").classList.add("hidden");
     datum.value="terrain";
     datum.onchange();
     el("anchor").classList.add("hidden");
@@ -163,8 +206,8 @@ export function openOrbis({api, dirs, source, area, save}) {
   el("find").onclick = ()=>analyze(false);
   el("follow").onclick = ()=>analyze(true);
   session.onchange = ()=>run(info);
-  start.oninput = ()=>{ scrub.value=start.value; reset(); };
-  scrub.oninput = ()=>{ start.value=scrub.value; reset(); };
+  start.oninput = ()=>{ scrub.value=start.value; reset(); measure(); };
+  scrub.oninput = ()=>{ start.value=scrub.value; reset(); measure(); };
   scrub.onchange = ()=>analyze(false);
   use.onclick = ()=>run(async()=>{
     await save(dest.value, session.value, result, tracked ? area : null);

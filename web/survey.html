@@ -388,6 +388,12 @@
       </div>
 
       <div class="workbar" id="align-bar">
+        <select id="certainty" aria-label="Affidabilità angolo" title="Clic o trascina un angolo. Maiusc per stimare. Frecce ← → per cambiare vista">
+          <option value="certain">● Certo</option>
+          <option value="estimate">◆ Stima</option>
+          <option value="auto">○ Automatico</option>
+        </select>
+        <button id="review-estimates" class="hidden" title="Vai alla prossima vista con stime da rivedere"></button>
         <div class="segmented compact">
           <button class="seg-btn active" data-ttool="select" type="button" title="Seleziona, sposta, rinomina o trascina angoli (tasto destro elimina)">
             <svg viewBox="0 0 24 24"><path d="M5 3l14 9-6 1.5L10.5 20 5 3z"/></svg>
@@ -409,7 +415,7 @@
             <svg viewBox="0 0 24 24"><path d="M4 19h4v-4h4v-4h4V7h4"/></svg>
             <span>Scala</span>
           </button>
-          <button class="seg-btn" data-ttool="ramp" type="button" title="Rampa di profilo">
+          <button class="seg-btn" data-ttool="ramp" type="button" title="Rampa di profilo · indica le estremità del piano inclinato e la larghezza">
             <svg viewBox="0 0 24 24"><path d="M3 19h18V8L3 19z"/></svg>
             <span>Rampa</span>
           </button>
@@ -477,6 +483,10 @@
           <span id="orbis-report" role="status"></span>
         </div>
         <canvas id="orbis-path" width="740" height="135" aria-label="Percorso orizzontale relativo al primo punto" hidden></canvas>
+        <div id="orbis-measure" class="orbis-controls hidden">
+          <button class="icon-btn" id="orbis-origin">Fissa partenza qui</button>
+          <span id="orbis-distance" role="status"></span>
+        </div>
         <div id="orbis-anchor" class="orbis-controls hidden">
           <select id="orbis-datum" aria-label="Riferimento verticale al primo punto">
             <option value="terrain">Altezza camera sul terreno LiDAR</option>

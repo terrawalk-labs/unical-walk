@@ -1,7 +1,7 @@
 import {cornerFinder} from "./imageCorners.js";
 import {openOrbis} from "./orbisVideo.js";
 import "./survey.css";
-import {projectView,rectify,sides,suggestedSide,surfaceColors,toWorld,unrectify} from "./registration.js";
+import {hasEstimatedWall,projectView,rectify,sides,suggestedSide,surfaceColors,toWorld,unrectify} from "./registration.js";
 import {readFrame, regionCorner} from "./projection3d.js";
 import {archiveView, matchVideoWalls, markMeasured, refreshRegions, refit, transferAreas} from "./viewEvidence.js";
 
@@ -1734,7 +1734,7 @@ byId("refine-image").onclick = () => {
   try {
     for (const r of v.regions || []) {
       if (state.selectedRegionId && r.id!==state.selectedRegionId) continue;
-      const pts = r.pts.map((p,i)=>r.confirmed && (!r.measured || r.measured.includes(i)) ? p : snap(p));
+      const pts = r.pts.map((p,i)=>r.estimated?.includes(i) || (r.confirmed && (!r.measured || r.measured.includes(i))) ? p : snap(p));
       if (pts.some((p,i)=>p!==r.pts[i]) && (pts.length!==4 || rectify(pts))) changes.push([r,pts]);
     }
   } catch { return toast("Impossibile leggere i pixel di questa immagine"); }
@@ -1809,6 +1809,32 @@ byId("frame-pose").onchange = async e => {
   } catch (error) { toast(error.message); }
 };
 
+function pendingEstimates() {
+  const views=state.annotations.buildings?.[state.selectedId]?.views || {};
+  return COMPASS.filter(({dir})=>!views[dir]?.occluded && viewPhotoRel(state.selectedId,dir) &&
+    views[dir]?.regions?.some(r=>r.estimated?.length));
+}
+
+function switchDirection(step, choices=COMPASS) {
+  if (dragHandle || state.polyDraft.length || state.lineStart || state.doorStart || corners)
+    return toast("Completa il disegno o premi Esc prima di cambiare vista");
+  const b=getBuilding(state.selectedId);
+  const i=COMPASS.findIndex(c=>c.dir===state.tracerDir);
+  for (let distance=1; distance<=8; distance++) {
+    const next=COMPASS[(i+step*distance+8)%8];
+    if (!choices.includes(next)) continue;
+    if (next.dir===state.tracerDir) return toast("Rivedi i rombi gialli in questa vista");
+    setGalleryOpen(false);
+    openTracer(b,computePose(b,next.dir,next.heading,currentPoseOptions()));
+    break;
+  }
+}
+byId("review-estimates").onclick=()=>switchDirection(1,pendingEstimates());
+byId("certainty").onchange=()=>{
+  byId("certainty").blur();
+  toast({certain:"Clic o trascina un vertice per verificarlo",estimate:"Stima conservata, esclusa dal calcolo 3D",auto:"Tocca un angolo per tornare alla predizione"}[byId("certainty").value]);
+};
+
 function alignmentStatus() {
   const b = getBuilding(state.selectedId);
   const v = state.annotations.buildings?.[b?.id]?.views?.[state.tracerDir];
@@ -1820,14 +1846,21 @@ function alignmentStatus() {
   byId("fit-info").textContent = summary;
   byId("fit-info").title = fit?.rmse != null ? "Errore RMS del modello di base in coordinate normalizzate: "+fit.rmse : summary;
   const regCount = (v?.regions || []).length;
-  const confCount = (v?.regions || []).filter((r) => r.confirmed).length;
+  const certain=(v?.regions || []).reduce((n,r)=>n+(r.confirmed ? r.measured?.length ?? r.pts.length : 0),0);
+  const estimates=(v?.regions || []).reduce((n,r)=>n+(r.estimated?.length||0),0);
+  const pending=pendingEstimates();
+  byId("review-estimates").textContent="Rivedi stime · "+pending.length+" viste";
+  byId("review-estimates").classList.toggle("hidden",!pending.length);
+  byId("confirm-next").title="Salva solo gli angoli certi nel calcolo 3D. Ctrl+Invio per confermare, ← → per cambiare vista";
   byId("alignment").textContent = corners ?
     "Clic " + (corners.length+1) + "/4 · " + ["basso-sx","basso-dx","alto-dx","alto-sx"][corners.length] :
     result?.features.length ? result.features.length + " elementi 3D" + (result.rejected ? " · " + result.rejected + " fuori" : "") :
-    regCount ? `${confCount}/${regCount} aree con misure` :
+    regCount ? `${certain} certi · ${estimates} stimati` :
     "";
   regBtn.classList.toggle("pulse-cta", !result && !corners && !regCount && Boolean(state.tracerImg));
-  checkWall.disabled = !result || !!corners || !!result.rejected;
+  const uncertainWall=hasEstimatedWall(v);
+  checkWall.disabled = !result || !!corners || !!result.rejected || uncertainWall;
+  checkWall.closest("label").title=uncertainWall ? "Verifica gli angoli stimati di questo muro prima di includerlo nel 3D pubblico" : "Includi gli elementi nel 3D pubblico";
   checkWall.checked = v?.registration?.status === "checked";
   regBtn.textContent = corners ? "Annulla" : "Calibra muro manuale";
 }
@@ -1904,6 +1937,10 @@ function markCorner(point) {
 }
 function changedTrace(v) {
   if (v.registration) v.registration.status="draft";
+  if (v.confirmed) {
+    v.confirmed=false;
+    refit(getBuilding(state.selectedId),ensureBuildingRecord(state.selectedId));
+  }
   persistLocal();
   alignmentStatus();
 }
@@ -2144,6 +2181,7 @@ async function loadTracerImg(id, dir, rel) {
   } catch { if (current(id,dir)) toast("Immagine non disponibile"); }
 }
 
+let confirming=false;
 const confirmNextBtn = document.querySelector("#confirm-next");
 const resetPredictionsBtn = document.querySelector("#reset-predictions");
 
@@ -2165,14 +2203,29 @@ confirmNextBtn?.addEventListener("click", async () => {
   const vrec = getActiveViewRec();
   if (!b || !vrec || !state.tracerImg) return;
   const rec = ensureBuildingRecord(b.id);
-  if (vrec.occluded) return;
+  if (vrec.occluded || confirming) return;
+  if (dragHandle || state.polyDraft.length || corners || state.lineStart || state.doorStart)
+    return toast("Completa il disegno prima di confermare");
+  confirming=true;
+  confirmNextBtn.disabled=true;
+  const previous = [vrec.confirmed,vrec.reviewedAt];
   const confirmedDir = state.tracerDir;
   vrec.confirmed = true;
   vrec.reviewedAt = new Date().toISOString();
   const fit = refit(b, rec);
   persistLocal();
-  if (state.localMode && !await saveToRepo(true)) return;
-  if (!current(b.id,confirmedDir)) return;
+  const saved = !state.localMode || await saveToRepo(true);
+  confirming=false;
+  syncConfirmBtn();
+  if (!saved) {
+    [vrec.confirmed,vrec.reviewedAt]=previous;
+    refit(b,rec);
+    persistLocal();
+    if (current(b.id,confirmedDir)) { alignmentStatus(); drawTracer(); renderDirBar(b); }
+  }
+  if (!current(b.id,confirmedDir) || !saved || !vrec.confirmed) return;
+  alignmentStatus();
+  drawTracer();
   renderDirBar(b);
 
   const curIdx = COMPASS.findIndex((c) => c.dir === state.tracerDir);
@@ -2192,6 +2245,11 @@ confirmNextBtn?.addEventListener("click", async () => {
     toast(`✓ ${state.tracerDir} confermata · ${result}`);
     openTracer(b, computePose(b, nextMeta.dir, nextMeta.heading, currentPoseOptions()));
   } else {
+    const pending=pendingEstimates();
+    if (pending.length) {
+      toast(`Prima revisione conclusa · ${pending.length} viste con stime escluse dal calcolo. Usa Rivedi stime.`);
+      return;
+    }
     toast(`Viste disponibili completate · ${result}`);
     setGalleryOpen(true);
   }
@@ -2790,11 +2848,14 @@ function drawTracer() {
     for (const [j,pt] of r.pts.entries()) {
       const [hx, hy] = toPx(pt);
       const measured = r.confirmed && (!r.measured || r.measured.includes(j));
-      ctx.fillStyle = measured ? "#34c38f" : "#0b0f14";
+      const estimated = r.estimated?.includes(j);
+      ctx.fillStyle = measured ? "#34c38f" : estimated ? "#ffbd45" : "#0b0f14";
       ctx.strokeStyle = isSel ? "#ffffff" : pal.stroke;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(hx, hy, isSel ? 5.2 : 4.2, 0, Math.PI * 2);
+      if (estimated) {
+        ctx.moveTo(hx,hy-7); ctx.lineTo(hx+7,hy); ctx.lineTo(hx,hy+7); ctx.lineTo(hx-7,hy); ctx.closePath();
+      } else ctx.arc(hx, hy, isSel ? 5.2 : 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -2896,7 +2957,9 @@ function drawTracer() {
       ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
       ctx.lineWidth = 1.6;
       for (const [oDir, oView] of Object.entries(state.annotations.buildings?.[bCur.id]?.views || {})) {
-        if (oDir === state.tracerDir || oView.registration?.side !== activeSide) continue;
+        if (oDir === state.tracerDir || oView.occluded || oView.registration?.side !== activeSide ||
+            (oView.registration.floor??0)!==(vrec.registration.floor??0) ||
+            (oView.registration.inset??0)!==(vrec.registration.inset??0)) continue;
         const proj = projectView(bCur, oView);
         if (!proj) continue;
         for (const feat of proj.features) {
@@ -2920,12 +2983,25 @@ function drawTracer() {
     }
   }
 
+  function rampProfile(kind,p0,p1,x0,y0,x1,y1) {
+    if (kind==="ramp") {
+      const corners=vrec?.registration?.corners;
+      const uv=rectify(corners), project=unrectify(corners);
+      const a=uv?.(p0), b=uv?.(p1);
+      const foot=a && b && project([a[1]<b[1]?b[0]:a[0],Math.min(a[1],b[1])]);
+      if (foot) ctx.lineTo(...toPx(foot));
+      else ctx.lineTo(y0>y1?x1:x0,Math.max(y0,y1));
+      ctx.closePath(); ctx.fillStyle="rgba(105,197,255,.25)"; ctx.fill();
+    }
+  }
   for (const ln of vrec?.lines || []) {
     const [x0, y0] = toPx(ln.p0);
     const [x1, y1] = toPx(ln.p1);
     ctx.strokeStyle = ln.kind==="volume" ? "#ff85ba" : ln.kind==="ramp" ? "#69c5ff" : ln.kind === "stair" ? "#e6a93c" : "#eef2f6";
     ctx.lineWidth = ln.kind === "stair" ? 3 : 2.2;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+    rampProfile(ln.kind,ln.p0,ln.p1,x0,y0,x1,y1);
+    ctx.stroke();
     for (const [px, py] of [[x0, y0], [x1, y1]]) {
       ctx.fillStyle = ctx.strokeStyle;
       ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
@@ -2976,7 +3052,9 @@ function drawTracer() {
     ctx.strokeStyle = state.tracerTool === "stair" ? "#e6a93c" : "#da5f49";
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+    rampProfile(state.tracerTool,state.lineStart,state.cursorNorm,x0,y0,x1,y1);
+    ctx.stroke();
     ctx.setLineDash([]);
   }
   if (state.doorStart && state.cursorNorm) {
@@ -3176,6 +3254,8 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
           }
         }
         handle.coupled = coupled;
+        handle.mode = e.shiftKey ? "estimate" : byId("certainty").value;
+        handle.point = r.pts[handle.ptIdx];
       }
     }
     dragHandle = handle;
@@ -3264,19 +3344,7 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
       const next = vrec.registration.corners.map((c, idx) => idx === dragHandle.idx ? pt : c);
       if (rectify(next)) vrec.registration.corners = next;
     } else if (dragHandle.type === "region_pt" && vrec.regions?.[dragHandle.idx]) {
-      const b = getBuilding(state.selectedId);
-      const r = vrec.regions[dragHandle.idx];
-      r.pts[dragHandle.ptIdx] = pt;
-      markMeasured(r,dragHandle.ptIdx);
-      vrec.confirmed = false;
-      if (r.kind === "wall" && r.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, r);
-      for (const c of dragHandle.coupled || []) {
-        const cr = vrec.regions[c.rIdx];
-        if (!cr || !cr.pts?.[c.pIdx]) continue;
-        cr.pts[c.pIdx] = [...pt];
-        markMeasured(cr,c.pIdx);
-        if (cr.kind === "wall" && cr.pts.length === 4 && b) syncWallRegFromRegion(b, vrec, cr);
-      }
+      applyCorner(vrec,dragHandle,pt);
     } else if (dragHandle.type === "region_move" && vrec.regions?.[dragHandle.idx]) {
       const r = vrec.regions[dragHandle.idx];
       const dx = rawPt[0] - dragHandle.startPt[0];
@@ -3285,7 +3353,7 @@ els.tracerCanvas.addEventListener("pointermove", (e) => {
         Number(Math.min(1, Math.max(0, ox + dx)).toFixed(4)),
         Number(Math.min(1, Math.max(0, oy + dy)).toFixed(4)),
       ]);
-      markMeasured(r);
+      markMeasured(r,null,"estimate");
       vrec.confirmed = false;
       if (r.kind === "wall" && r.pts.length === 4) {
         const b = getBuilding(state.selectedId);
@@ -3322,8 +3390,22 @@ els.tracerCanvas.addEventListener("pointercancel", () => {
   state.doorStart = null;
   finishDrag();
 });
+function applyCorner(view,handle,point) {
+  const b=getBuilding(state.selectedId);
+  for (const {rIdx,pIdx} of [{rIdx:handle.idx,pIdx:handle.ptIdx}, ...handle.coupled]) {
+    const r=view.regions[rIdx];
+    if (handle.mode!=="auto") r.pts[pIdx]=[...point];
+    markMeasured(r,pIdx,handle.mode);
+    if (r.kind==="wall" && r.pts.length===4) syncWallRegFromRegion(b,view,r);
+  }
+  view.confirmed=false;
+}
 function finishDrag() {
   if (dragHandle) {
+    if (!dragHandle.edited && dragHandle.type==="region_pt" && dragHandle.point) {
+      applyCorner(getActiveViewRec(),dragHandle,dragHandle.point);
+      dragHandle.edited=true;
+    }
     if (!dragHandle.edited) {
       undoStack.pop();
       syncUndoBtn();
@@ -3688,6 +3770,17 @@ window.addEventListener("keydown", (e) => {
     if (e.code === "KeyA" || e.key === "Enter") return decideTriage("approve");
     if (e.code === "KeyD" || e.key === "Delete") return decideTriage("delete");
     return;
+  }
+  if (state.tracerOpen && !inInput && !document.activeElement?.isContentEditable &&
+      !document.querySelector("dialog[open]") && !confirming && !batchRunning && !acquiring) {
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && ["ArrowLeft","ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      if (!e.repeat) switchDirection(e.key==="ArrowRight"?1:-1);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key==="Enter" && !e.repeat && state.tracerImg) {
+      e.preventDefault(); confirmNextBtn.click(); return;
+    }
   }
   if (state.tracerOpen && !inInput && state.tracerTool === "poly" && e.key === "Enter" && state.polyDraft.length >= 3) {
     e.preventDefault();

@@ -121,3 +121,18 @@ assert.ok(occPoseE.tilt_deg < 60, `Expected tilt < 60° to clear 30B, got ${occP
 assert.equal(occPoseE.occluded_by, "30B");
 
 console.log("Facade registration, geometry, windows, raised sidewalks, 3D prediction solver and confidence OK");
+const wedge=wall.children.find(o=>o.userData.kind==="ramp");
+assert.equal(wedge.geometry.type,"ExtrudeGeometry");
+assert.equal(wedge.geometry.attributes.position.count,24);
+const {facadeGroups}=await import("../src/registration.js");
+const copy=structuredClone(view);
+copy.windows.push({x0:.05,x1:.12,y0:.2,y1:.45});
+const merged=facadeGroups(b,{views:{N:view,NE:copy}});
+assert.equal(merged[0].p.features.length,7);
+assert.equal(merged[0].p.features.filter(f=>f.sources.length===2).length,6);
+
+const uncertain=structuredClone(view);
+uncertain.registration.manual=false;
+uncertain.regions=[{kind:"wall",side:uncertain.registration.side,estimated:[1]}];
+assert.equal(facadeGroups(b,{views:{N:uncertain}}).length,0);
+assert.equal(facadeGroups(b,{views:{N:uncertain}},true).length,1);

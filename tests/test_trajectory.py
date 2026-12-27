@@ -16,6 +16,74 @@ from tools import orbis_video as video
 
 
 class Trajectory(unittest.TestCase):
+    def test_baselines_and_signed_motion(self):
+        t = np.arange(10) / 2
+        points = np.column_stack((t, 0 * t, 0 * t))
+        self.assertAlmostEqual(fusion.measured_scale(t, points, [(0.25, 2.25, 6)]), 3)
+        self.assertIsNone(fusion.measured_scale(t, points, [(-1, 2, 6)]))
+        self.assertIsNone(fusion.measured_scale(t[::2], points[::2], [(0.5, 2, 6)]))
+        with self.assertRaises(ValueError):
+            fusion.measured_scale(t, points, [(0, 2, 6), (2, 4, 4)])
+        frames = [
+            {"center": [0, 0, 0], "forward": [0, 1, 0], "pts_us": 0},
+            {"center": [2, -3, 1], "forward": [0, 0, 1], "pts_us": 500000},
+            {"center": [2, -3, 2], "pts_us": 2000000},
+        ]
+        fusion.camera_motion(frames)
+        self.assertEqual(frames[1]["motion"]["forward_m"], -3)
+        self.assertEqual(frames[1]["motion"]["right_m"], 2)
+        self.assertIsNone(frames[2]["motion"]["forward_m"])
+        self.assertTrue(frames[2]["motion"]["gap"])
+
+    def test_indoor_marker_scale_without_gps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "game_rotation.csv").write_text(
+                "timestamp_ns,qx,qy,qz,qw\n"
+                + "".join(
+                    f"{1000000000 + i * 250000000},0.70710678,0,0,0.70710678\n"
+                    for i in range(16)
+                )
+            )
+            previous_key = trajectory.cache(d)
+            (d / "markers.json").write_text(
+                json.dumps(
+                    [
+                        {"timestamp_ns": 1500000000},
+                        {
+                            "timestamp_ns": 3500000000,
+                            "camera_distance_from_previous_m": 4.0,
+                        },
+                    ]
+                )
+            )
+            self.assertNotEqual(previous_key, trajectory.cache(d))
+            readings = fusion.sensors(
+                d, {"video_start_elapsed_ns": 1000000000, "sensor_orientation_deg": 0}
+            )
+            poses = [(i, [i / 4, 0, 0], np.eye(3), 50, 0.1) for i in range(16)]
+            result = fusion.fuse(poses, np.arange(16) * 250000, readings, 0)
+            self.assertEqual(result["reference"], "relative")
+            self.assertEqual(result["source"], "markers")
+            self.assertAlmostEqual(result["frames"][-1]["motion"]["right_m"], 0.5)
+
+            readings["baselines"] = []
+            readings["apriltag"] = {"scale": 2., "tags": {"M00": {"corners_units":
+                [[0.,0.,1.], [1.,0.,1.], [1.,1.,1.], [0.,1.,1.]]}}}
+            result = fusion.fuse(poses, np.arange(16) * 250000, readings, 0)
+            self.assertEqual(result["source"], "apriltag")
+            self.assertAlmostEqual(np.linalg.norm(result["diagnostics"]["apriltag"]["tags"]["M00"]["center_m"]), np.sqrt(6))
+            self.assertIn("corners_units", readings["apriltag"]["tags"]["M00"])
+
+    def test_passes_follow_clock_and_report_lost_tracking(self):
+        meta = {"video_start_elapsed_ns": 10**9, "passes": [{"completed_ns": 5*10**9}]}
+        parts = trajectory.pass_report(meta, list(range(0, 7000000, 500000)),
+                                       list(range(14)), [(i,) for i in range(6)], 1.)
+        self.assertEqual(parts[0]["end_s"], 3)
+        self.assertFalse(parts[0]["weak"])
+        self.assertTrue(parts[1]["weak"])
+        self.assertFalse(parts[1]["confirmed"])
+
     def test_scale_from_acceleration(self):
         t = np.arange(0, 20, 0.25)
         stamps = np.arange(0, 20, 0.005)
@@ -153,7 +221,32 @@ class Trajectory(unittest.TestCase):
                     for i in range(15)
                 )
             )
-            result = trajectory.reconstruct(d)
+            import zipfile
+
+            archive = d / "agent.zip"
+            result = trajectory.reconstruct(d, agent=archive)
+            with zipfile.ZipFile(archive) as z:
+                self.assertIsNone(z.testzip())
+                import csv
+
+                rows = list(
+                    csv.DictReader(z.read("observations.csv").decode().splitlines())
+                )
+                self.assertGreater(len(rows), 100)
+                # Synthetic layers have optical depths of 25, 17 and 11 m.
+                central = [
+                    float(r["range_m"])
+                    for r in rows
+                    if abs(float(r["u_px"]) - 400) < 75
+                    and abs(float(r["v_px"]) - 225) < 45
+                ]
+                self.assertAlmostEqual(np.median(central), 17, delta=0.8)
+                self.assertGreater(len(z.read("points.csv").splitlines()), 100)
+                self.assertEqual(
+                    len([s for s in z.namelist() if s.endswith(".jpg")]),
+                    len(result["frames"]),
+                )
+                self.assertEqual(json.loads(z.read("trajectory.json")), result)
             self.assertEqual(result["reference"], "campus_xy")
             self.assertGreater(len(result["frames"]), 32)
             errors = [

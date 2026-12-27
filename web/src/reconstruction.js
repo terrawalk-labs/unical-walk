@@ -1,5 +1,5 @@
 import * as T from "three";
-import {projectView, surfaceColors, toWorld} from "./registration.js";
+import {facadeGroups, surfaceColors, toWorld} from "./registration.js";
 
 function facade(b,view,projection) {
   const group = new T.Group();
@@ -49,7 +49,16 @@ function facade(b,view,projection) {
       const depth = Math.max(.6, Math.min(6, Number(item.width)||1.4));
       const color = ({fire:0x7d848a,rubber:0x27282b,tile:0xc2b39e,brick:0xa64e38})[item.finish] || 0xa39e94;
       if (kind === "ramp") {
-        const mesh = box(cx,cy-.055,depth/2,length,.11,depth,color,angle);
+        const profile = new T.Shape();
+        profile.moveTo(x,y);
+        profile.lineTo(u,y);
+        profile.lineTo(u,v);
+        profile.closePath();
+        const mesh = new T.Mesh(new T.ExtrudeGeometry(profile,{depth,bevelEnabled:false}),
+          new T.MeshStandardMaterial({color}));
+        mesh.castShadow=mesh.receiveShadow=true;
+        mesh.userData.kind="ramp";
+        group.add(mesh);
         mesh.userData.walkable=true;
         if (item.label) mesh.name = item.label;
       } else {
@@ -136,17 +145,7 @@ export function reconstruction(map,annotations,sample,preview=false,dir=null,foc
   const root=new T.Group();
   root.name="Rilievi";
   for (const b of map.buildings) {
-    const best = new Map();
-    for (const [direction,view] of Object.entries(annotations.buildings?.[b.id]?.views || {})) {
-      if (!preview && view.registration?.status !== "checked") continue;
-      const p=projectView(b,view);
-      if (!p?.features.length) continue;
-      const score=(b.id===focus && direction===dir?100000:0)+(view.registration.status==="checked"?10000:0)+p.features.length;
-      const key=[p.side.index,view.registration.floor??0,view.registration.inset??0].join("/");
-      const old=best.get(key);
-      if (!old || old.score<score) best.set(key,{score,view,p,direction});
-    }
-    for (const {view,p,direction} of best.values()) {
+    for (const {view,p,direction} of facadeGroups(b,annotations.buildings?.[b.id],preview,b.id===focus?dir:null)) {
       const wall=facade(b,view,p);
       wall.userData.direction=direction;
       root.add(wall);

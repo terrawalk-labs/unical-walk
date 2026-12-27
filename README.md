@@ -14,9 +14,8 @@
 </p>
 
 <p align="center">
-  <strong>Campus 3D online:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/">terrawalk-labs.github.io/unical-walk</a> ·
-  <strong>Studio Dati &amp; Mappa 2D:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/survey.html">terrawalk-labs.github.io/unical-walk/survey.html</a> ·
-  <strong>GitHub:</strong> <a href="https://github.com/terrawalk-labs/unical-walk">github.com/terrawalk-labs/unical-walk</a>
+  <strong>Campus 3D online:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/">terrawalk-labs.github.io/unical-walk</a><br>
+  <strong>Dati &amp; Mappa 2D:</strong> <a href="https://terrawalk-labs.github.io/unical-walk/survey.html">terrawalk-labs.github.io/unical-walk/survey.html</a>
 </p>
 
 <p align="center">

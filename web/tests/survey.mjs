@@ -11,6 +11,8 @@ try {
   page.on("pageerror", e=>errors.push(e.message));
   page.setDefaultTimeout(7500);
   // Static test never touches local annotations.
+  // The committed campus can already contain measurements for 30A.
+  await page.route("**/survey/survey_data.json", route=>route.fulfill({json:{annotations:{buildings:{},surfaces:[]}}}));
   await page.route("**/api/health", route => route.abort());
   await page.goto(server.resolvedUrls.local[0] + "survey.html");
   async function select() {
@@ -28,6 +30,10 @@ try {
   }
   const openMoreMenu = () => page.evaluate(() => { document.querySelector("#tracer-more-menu").open = true; });
   await select();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForSelector('[data-swdir="E"].active');
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForSelector('[data-swdir="NE"].active');
   assert.equal(await page.isVisible(".topbar"),false);
   assert.equal(await page.isVisible("#align-bar"),false);
   assert.equal((await page.locator("#tracer-view").boundingBox()).y,0);

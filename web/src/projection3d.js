@@ -463,6 +463,22 @@ function triangulate(points, prior, p, basis) {
   const inliers=rays.filter(r=>error(best,r)<.012);
   if (inliers.length <= rays.length/2 || inliers.length < 2 ||
       !inliers.some(a=>inliers.some(b=>Math.abs(dot(a.dir,b.dir))<=.966))) return null;
+  // Refine the winning pair against all agreeing cameras. Minimise
+  // image-space residuals, keeping the prior bound and consensus intact.
+  if (inliers.length>2) {
+    for (let step=.5;step>.001;step/=2) {
+      for (let k=0;k<3;k++) for (const sign of [-1,1]) {
+        const xyz=best.slice();
+        xyz[k]+=sign*step;
+        if (Math.hypot(...xyz.map((v,i)=>v-prior[i]))>5) continue;
+        const cost=loss(xyz);
+        if (cost<score && inliers.every(r=>error(xyz,r)<.012)) {
+          best=xyz;
+          score=cost;
+        }
+      }
+    }
+  }
   return {
     xyz: best.map(x=>+x.toFixed(3)), anchor:prior.slice(0,2),
     views: inliers.map(r=>r.o.pose.dir),

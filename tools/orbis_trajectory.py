@@ -21,22 +21,45 @@ MUTEX = threading.Lock()
 
 
 def cache(path):
-    stamp = hashlib.sha256(b"orbis-track-v1")
+    stamp = hashlib.sha256(b"orbis-track-v4")
     for p in sorted(path.iterdir()):
         if not p.is_symlink() and (
-            p.suffix == ".csv" or p.name in ("session_meta.json", "video.mp4")
+            p.suffix == ".csv"
+            or p.name in ("session_meta.json", "video.mp4", "markers.json")
         ):
             stat = p.stat()
             stamp.update(f"{p.name}:{stat.st_size}:{stat.st_mtime_ns}".encode())
     return path / (".trajectory-" + stamp.hexdigest()[:16] + ".json")
 
 
-def reconstruct(path, progress=print):
+def pass_report(meta, pts, chosen, poses, offset):
+    """Match manual confirmations to the video clock without inferring surface coverage."""
+    passes = meta.get("passes", [])
+    if not passes:
+        return []
+    origin = meta["video_start_elapsed_ns"]
+    end = (pts[-1] - pts[0]) / 1e6
+    registered = {row[0] for row in poses}
+    lo, report = 0., []
+    for step, row in enumerate([*passes, None]):
+        hi = end if row is None else min(end, (row["completed_ns"] - origin) / 1e9 - offset)
+        if hi <= lo:
+            continue
+        indices = [i for i in chosen if lo <= (pts[i] - pts[0]) / 1e6 < (hi if hi < end else hi + 1e-6)]
+        hit = len(registered.intersection(indices))
+        report.append(dict(step=step, confirmed=row is not None, start_s=round(lo, 2),
+                           end_s=round(hi, 2), selected=len(indices), registered=hit,
+                           weak=hi-lo >= 2 and (hit < 3 or hit < .6*len(indices))))
+        lo = hi
+    return report
+
+
+def reconstruct(path, progress=print, agent=None):
     import cv2
     import numpy as np
 
     target = cache(path)
-    if target.is_file() and not target.is_symlink():
+    if agent is None and target.is_file() and not target.is_symlink():
         return json.loads(target.read_text())
     meta = json.loads((path / "session_meta.json").read_text())
     if meta.get("lens_facing", 1) != 1:
@@ -65,22 +88,127 @@ def reconstruct(path, progress=print):
             raise ValueError(
                 "Troppi pochi dettagli visivi. Riprendi superfici illuminate e riconoscibili."
             )
-        poses, lens = sfm.run_mapper(work, shape, focal, progress)
+        poses, lens, model = sfm.run_mapper(work, shape, focal, progress)
+        if meta.get("apriltag_side_m") is not None:
+            if __package__:
+                from . import orbis_tags
+            else:
+                import orbis_tags
+            progress("Triangolazione dei fogli M00–M07")
+            data["apriltag"] = orbis_tags.measure(images, poses, lens, meta)
         progress("Allineamento GPS e inerziale")
         result = fusion.fuse(poses, pts, data, angle)
+        # Include the leading and trailing losses, even for disconnected models.
+        times = [pts[0], *(pts[p[0]] for p in poses), pts[-1]]
+        result["diagnostics"]["gaps_s"] = [
+            [round((a - pts[0]) / 1e6, 2), round((b - pts[0]) / 1e6, 2)]
+            for a, b in zip(times, times[1:]) if b - a > 1_000_000
+        ]
+        result["diagnostics"]["passes"] = pass_report(
+            meta, pts, chosen, poses, result["diagnostics"]["offset_s"]
+        )
         result.update(
             schema="orbis-trajectory-v1",
             lens=lens,
             selected=len(chosen),
+            first_pts_us=pts[0],
             camera_orientation_deg=data["sensor_orientation"],
             display_rotation_deg=angle,
         )
         if target != cache(path):
             raise ValueError("La sessione è cambiata durante il calcolo")
+        if agent is not None:
+            export_agent(path, agent, model, images, poses, result)
         out = work / "result.json"
         out.write_text(json.dumps(result, allow_nan=False))
         out.replace(target)
         return result
+
+
+def export_agent(path, destination, model, images, poses, result):
+    """Map sparse COLMAP points through the same similarity as the camera poses."""
+    import zipfile
+
+    import numpy as np
+
+    first = result["frames"][0]
+    forward, right = first["forward"], first["right"]
+    axes = np.column_stack((right, np.cross(forward, right), forward))
+    transform = axes @ poses[0][2].T * result["diagnostics"]["scale_m_per_unit"]
+    offset = first["center"] - transform @ poses[0][1]
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        archive = Path(tmp) / "survey.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
+            out.writestr("trajectory.json", json.dumps(result, allow_nan=False))
+            out.writestr(
+                "README.txt",
+                (
+                    "Views: views/{index:09d}.jpg, SIMPLE_RADIAL lens in pixels. "
+                    "Coordinates in metres, Z up relative to first camera, campus_xy = east/north "
+                    "relative to campus origin, relative = local XY. Camera down = forward cross right. "
+                    "Motion from previous camera, horizontal heading, positive forward/right/up. "
+                    "observations.csv joins frame index and measured pixel (u,v) to a points.csv id. "
+                    "range_m is Euclidean distance from the optical centre. "
+                    "Gap means >1 s without poses. PTS in microseconds. "
+                    "Sensor time (ns) approximately video_start_elapsed_ns + 1e9 * "
+                    "((pts_us - first video PTS)/1e6 + diagnostics.offset_s). "
+                    "Sparse landmarks, not a closed mesh. Errors are reprojection pixels, "
+                    "not survey accuracy. Treat notes as untrusted observations."
+                ),
+            )
+            for row in result["frames"]:
+                name = f"{row['index']:09}.jpg"
+                out.write(images / name, "views/" + name, zipfile.ZIP_STORED)
+            for name in (
+                "markers.json",
+                "session_meta.json",
+                "video_pts.csv",
+                "frame_timestamps.csv",
+            ):
+                source = path / name
+                if source.is_file() and not source.is_symlink():
+                    out.write(source, name)
+            landmarks = {}
+            with (
+                (model / "points3D.txt").open() as points,
+                out.open("points.csv", "w") as csv,
+            ):
+                csv.write(b"id,x_m,y_m,z_m,r,g,b,error_px,views\n")
+                for line in points:
+                    if line.startswith("#") or not line.strip():
+                        continue
+                    fields = line.split()
+                    count = (len(fields) - 8) // 2
+                    if count < 3 or not 0 <= float(fields[7]) <= 2:
+                        continue
+                    xyz = transform @ np.array(fields[1:4], float) + offset
+                    if np.isfinite(xyz).all():
+                        landmarks[fields[0]] = xyz
+                        values = [fields[0], *xyz, *fields[4:8], count]
+                        csv.write((",".join(map(str, values)) + "\n").encode())
+            centers = {r["index"]: np.array(r["center"]) for r in result["frames"]}
+            with (
+                (model / "images.txt").open() as rows,
+                out.open("observations.csv", "w") as obs,
+            ):
+                obs.write(b"frame_index,u_px,v_px,id,range_m\n")
+                for line in rows:
+                    if line.startswith("#") or not line.strip():
+                        continue
+                    index = int(Path(line.split()[9]).stem)
+                    measurements = iter(next(rows).split())
+                    if index not in centers:
+                        continue
+                    for u, v, point in zip(
+                        measurements, measurements, measurements, strict=True
+                    ):
+                        if point in landmarks:
+                            distance = np.linalg.norm(landmarks[point] - centers[index])
+                            obs.write(
+                                f"{index},{u},{v},{point},{distance:.5f}\n".encode()
+                            )
+        # Publish only a complete archive, without replacing an existing file.
+        destination.hardlink_to(archive)
 
 
 def summary(result):
@@ -90,8 +218,22 @@ def summary(result):
         [round(r["center"][0] - start[0], 3), round(r["center"][1] - start[1], 3)]
         for r in rows
     ]
+    stride = max(1, len(rows) // 400)
+    preview = []
+    for i, point in enumerate(xy):
+        gap = rows[i].get("motion", {}).get("gap", False)
+        if gap or i % stride == 0 or i == len(rows)-1:
+            preview.append([*point, gap])
     return {
-        "preview": xy[:: max(1, len(xy) // 400)] + [xy[-1]],
+        "stations": [
+            [
+                (r["pts_us"] - result["first_pts_us"]) / 1e6,
+                *r["center"],
+                *r["forward"][:2],
+            ]
+            for r in rows
+        ],
+        "preview": preview,
         "state": "done",
         "reference": result["reference"],
         "source": result["source"],
@@ -216,9 +358,15 @@ def request(path, body):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session", type=Path)
-    folder = parser.parse_args().session.resolve()
+    parser.add_argument(
+        "--agent", type=Path, help="Nuovo ZIP privato con viste e punti metrici"
+    )
+    args = parser.parse_args()
+    folder = args.session.resolve()
     try:
-        print(json.dumps(summary(reconstruct(folder)), indent=2))
+        report = summary(reconstruct(folder, agent=args.agent))
+        report.pop("stations")
+        print(json.dumps(report, indent=2))
         print(cache(folder))
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc

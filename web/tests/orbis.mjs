@@ -31,7 +31,7 @@ try {
       else if (body.action==="info") json={count:100,duration:3.3};
       else if (body.action==="trajectory-status") json={state:"idle"};
       else if (body.action==="trajectory") json={state:"done",reference:"campus_xy",count:12,selected:13,start:0,end:3200000,
-        diagnostics:{gps_rms_m:1.75},preview:[[0,0],[3,4],[12,3]]};
+        stations:[[0,0,0,0,0,1],[3,3,-4,0,0,1]],diagnostics:{gps_rms_m:1.75},preview:[[0,0],[3,4],[12,3]]};
       else if (body.action==="posed") {
         const lens={width:640,height:360,fx:520,fy:520,cx:320,cy:180,k:0};
         json={image,index:90,pts_us:3000000,height:body.height,polygons:[],lens,pose:{...lens,
@@ -74,6 +74,11 @@ try {
   await page.click("#orbis-open");
   await page.click("#orbis-solve");
   await page.waitForSelector("#orbis-path");
+  await page.fill("#orbis-start","3");
+  assert.match(await page.textContent("#orbis-distance"),/5.00 m in linea retta · 4.00 m indietro · 3.00 m a destra/);
+  await page.click("#orbis-origin");
+  await page.fill("#orbis-start","0");
+  assert.match(await page.textContent("#orbis-distance"),/4.00 m avanti · 3.00 m a sinistra/);
   await page.fill("#orbis-height","1.6");
   await page.click("#orbis-posed");
   await page.waitForSelector("#orbis-save:enabled");

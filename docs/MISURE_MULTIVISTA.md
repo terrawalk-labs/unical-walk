@@ -5,13 +5,19 @@ Parti da due foto in cui si vede bene **lo stesso spigolo**. Se sei sotto il pon
 ## Come lo farei nello Studio Dati
 
 1. Cerca il 30A, apri una direzione e acquisisci le viste. In alto trovi **Mappa** per tornare indietro, il cubo e le direzioni. Appena c’è una foto compaiono gli strumenti.
-2. Con **Sposta**, trascina un angolo del tetto sullo spigolo della foto. La lente ingrandisce il punto sotto il cursore. Un pallino verde indica una misura, uno vuoto indica una proposta. Se leggi **1/4** hai verificato un solo angolo. Trascinando l’intera area li sposti e li segni tutti.
+2. Con **Sposta**, trascina un angolo del tetto sullo spigolo della foto. La lente ingrandisce il punto sotto il cursore. Un pallino verde indica una misura, uno vuoto indica una proposta. Se leggi **1/4** hai verificato un solo angolo. Con **Maiusc** o **Stima** sposti un vertice incerto. Un rombo giallo conserva la tua stima senza usarla nella triangolazione. Spostare l’intera area rende tutti i suoi angoli stimati.
 3. Il tetto e le pareti che si incontrano lì seguono lo stesso punto. Tieni premuto **Alt** quando inizi a trascinare per muovere un solo vertice. Se due misure dello stesso spigolo si contraddicono, quella vista viene esclusa per lo spigolo in questione.
 4. Se l’area coincide già tutta, selezionala e usa **Opzioni → Verifica tutti gli angoli dell’area selezionata**. Se c’è un albero davanti a mezzo edificio, correggi solo quello che vedi. Puoi escludere una vista coperta.
-5. Premi **Conferma e prossima**. Vengono usati solo i punti verificati. Dopo la prima misura lo Studio cerca, tra le viste disponibili, una direzione a circa 90°. Ritrova lo stesso punto e conferma anche lì.
+5. Premi **Conferma e prossima** o **Ctrl+Invio**. Usa **← →** per scorrere le direzioni senza confermare. Con **Rivedi stime** torni alle viste ancora incerte. In modalità punto certo basta un clic su un vertice già corretto. Vengono usati solo i punti verificati. Dopo la prima misura lo Studio cerca, tra le viste disponibili, una direzione a circa 90°. Ritrova lo stesso punto e conferma anche lì.
 6. Guarda la terza foto. Se la proposta cade fuori posto, controlla prima che le due misure siano davvero dello stesso angolo e che la posa si riferisca alla foto giusta. Se tutte le pareti sono spostate nello stesso verso, verifica la posa prima di ridisegnarle una per una.
 
-Quando cambi una misura, riconferma la vista. Le correzioni già fatte restano ferme mentre le proposte nelle bozze si aggiornano. Un’area rimossa rimane nascosta finché non chiedi di ricalcolare le predizioni. Salva prima di chiudere lo Studio locale.
+Quando cambi una misura, riconferma la vista. Le correzioni già fatte restano ferme mentre le proposte libere si aggiornano anche nelle viste già confermate. Un’area rimossa rimane nascosta finché non chiedi di ricalcolare le predizioni. Salva prima di chiudere lo Studio locale.
+
+## Quali dati posso passare a un agente?
+
+In locale con `0_start.sh`, **Conferma e prossima** invia le annotazioni al server prima del cambio vista. Usa **Salva** anche per conservare le bozze. Senza server le modifiche rimangono nel browser e puoi esportare il JSON. Le immagini Earth acquisite rimangono in `reference/photos_private/`, esclusa da Git. I dati strutturati in `data/ground_truth/annotations.json` comprendono anche le bozze e le revisioni. La conferma della vista è separata dall’opzione **Includi nel 3D pubblico** sul muro.
+
+Dalla radice del progetto esegui `node tools/export_geometry.mjs > /tmp/geometria.json`. L’esportazione legge il salvataggio su disco. In `views` trovi i tracciati in coordinate normalizzate della foto e gli indici dei vertici misurati e stimati. In `walls` trovi porte, finestre, rampe e altri elementi dei muri approvati, con estremi in metri, lato, quota, arretramento e direzioni di provenienza. Le osservazioni coincidenti su uno stesso piano vengono riunite. Le rampe salgono da `start` a `end`. Le aree personalizzate confermate e interamente misurate su pareti approvate sono in `areas`. Per l'incertezza guarda anche `fit` e la copertura tra viste.
 
 ## E se ho una foto fatta col telefono?
 
@@ -118,3 +124,36 @@ Le otto direzioni sono gli spazi di lavoro attivi per ciascun edificio. Quando s
 Ogni spigolo ha un indice sulla pianta e una distinzione tra base e tetto. Il calcolo riparte dalle osservazioni, scarta le viste escluse e controlla che i raggi siano abbastanza separati (circa 15°). Per accettare una correzione cerca almeno due viste e una maggioranza coerente entro l’1,2% dell’altezza dell’immagine. Scarta le soluzioni oltre 5 m dal modello di partenza. Sono soglie di lavoro, non una certificazione della precisione del rilievo.
 
 In `model3d.tracks` trovi i vertici stimati, le viste che li sostengono e l’errore massimo di riproiezione sulle viste coerenti. Servono per proporre angoli nello Studio. Prima di aggiornare gli export pubblici controlla il risultato nella terza foto e integra le correzioni nella geometria di origine. Per la parte successiva vedi [come portare la scena su Unity](UNITY_PASSO_PASSO.md).
+
+## Misurare uno spostamento e preparare i dati per un agente IA
+
+Dopo **Ricostruisci traiettoria** scegli un istante del video, premi **Fissa partenza qui** e sposta il cursore. La distanza è la linea retta tra i centri delle due camere. Avanti e destra si riferiscono alla direzione orizzontale iniziale. Con la lente quasi verticale vedi solo distanza e dislivello. Il pannello mostra i tempi delle pose effettive e segnala quando manca una posa entro mezzo secondo.
+
+Per dare una scala in assenza di GPS, registra in OrbisCam la distanza reale tra due posizioni consecutive della lente. Fermati prima di toccare la nota e lascia qualche secondo di video ai due lati. Le posizioni devono essere localizzate nello stesso modello. Lo Studio scarta gli intervalli senza pose vicine ai marker e rifiuta scale discordanti. Con GPS sufficiente la misura manuale serve da controllo. Un sistema locale resta privo di posizione assoluta sul campus.
+
+Dalla radice di UniCal Walk, con COLMAP installato e l’ambiente Python dello Studio attivo, sostituisci NOME_SESSIONE ed esegui
+
+```bash
+python tools/orbis_trajectory.py data/captures/NOME_SESSIONE --agent ~/Downloads/rilievo-unical.zip
+```
+
+Usa un nuovo nome a ogni esportazione. L'opzione ricostruisce anche i punti e le viste temporanee. Nel pacchetto trovi
+
+- `views/` e `trajectory.json` con fotogrammi localizzati, ottica, pose, tempi, spostamenti, origine della scala e diagnostica.
+- `observations.csv` con pixel, ID punto e distanza stimata dalla camera in metri. Cerca lo stesso ID in `points.csv` per ottenere coordinate, colore, numero di viste e errore di riproiezione. Sono inclusi punti con almeno tre osservazioni e errore fino a 2 px. Questa soglia non garantisce una precisione in centimetri.
+- I metadati della sessione, le note e le tabelle temporali disponibili. Per ricalcolare la fusione conserva anche lo ZIP originale con tutti i sensori e il filmato.
+
+Per ricostruire una parete chiedi all'agente di verificare spigoli e aperture in almeno tre viste, indicare gli ID dei punti usati e confrontare una seconda misura indipendente. Lascia esplicite le zone occluse. Controlla volti, targhe, note e posizione prima di condividere le immagini.
+
+## Come imposto la scala con i fogli?
+
+1. Usa il [kit A4](../data/calibration/print_kit_a4) e il [percorso guidato di OrbisCam](https://github.com/terrawalk-labs/orbiscam/blob/main/docs/UNICAL.md). Scegli fogli AprilTag 36h11 con ID diversi da M00 a M07. Stampa al 100%, misura il bordo nero esterno e controlla che il lato sia uguale per tutti.
+2. In OrbisCam apri **Percorso → Misure** e inserisci il lato in **mm**. Con M00 e M01 aggiungi la distanza rettilinea tra i centri in **m**. I fogli devono restare immobili per tutto il video. Se non li usi lascia vuoto. Un solo foglio permette una stima più fragile.
+3. Riprendi da vicino ogni foglio intero, poi spostati di lato continuando a inquadrarlo. Servono almeno tre fotogrammi localizzati con sufficiente parallasse per foglio. Collega i due con un percorso continuo, anche se non sono visibili insieme.
+4. Estrai la sessione ZIP in una sottocartella privata di `data/captures/`. Avvia **Ricostruisci traiettoria**. In alternativa usa `.venv/bin/python tools/orbis_trajectory.py data/captures/prova --agent data/captures/prova.zip` con un nome ZIP nuovo. L'analisi richiede COLMAP e una versione di OpenCV con `aruco.ArucoDetector`.
+
+La triangolazione usa i raggi delle viste registrate da COLMAP. Controlla la geometria del quadrato, la coerenza dei raggi e la compatibilità delle scale. Se possibile usa la distanza tra centri, altrimenti i lati. Il GPS può orientare e posizionare il modello. Se mancano tag validi valgono gli altri vincoli disponibili. Se manca una scala osservabile, il calcolo si ferma.
+
+In `trajectory.json`, `diagnostics.apriltag` riporta ID, indici delle viste, centri e vertici in metri. `gaps_s` elenca intervalli oltre un secondo senza pose. `passes` confronta fotogrammi scelti e localizzati nei passaggi confermati. I passaggi di almeno due secondi con meno di tre pose o meno del 60% di fotogrammi registrati sono segnalati come deboli. Sono euristiche. Una parete fuori campo potrebbe mancare anche con il 100% di pose. Conserva una distanza di controllo indipendente, ad esempio la luce di una porta, per valutare l'errore reale.
+
+Riferimenti tecnici per il metodo sono [COLMAP](https://colmap.github.io/tutorial.html), [AprilTag](https://github.com/AprilRobotics/apriltag) e [OpenCV](https://docs.opencv.org/4.x/d5/dae/tutorial_aruco_detection.html).

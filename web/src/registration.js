@@ -90,6 +90,7 @@ export function projectView(building, view) {
       start = [a[0]*side.width,a[1]*reg.height];
       end = [b[0]*side.width,b[1]*reg.height];
     }
+    if (kind==="ramp" && end[1]<start[1]) [start,end]=[end,start];
     const w = Math.abs(start[0]-end[0]), h = Math.abs(start[1]-end[1]);
     if ((kind==="volume" && (w<.1 || !(item.depth>=.1 && item.depth<=25) || Math.min(start[1],end[1])<.1)) ||
         Math.hypot(w,h)<.04 ||
@@ -115,4 +116,41 @@ export const surfaceColors = {
 export function toWorld([lon,lat],origin) {
   const unit = Math.PI*6378137/180;
   return [(lon-origin.lon)*unit*Math.cos(origin.lat*Math.PI/180), -(lat-origin.lat)*unit];
+}
+
+export function hasEstimatedWall(view) {
+  const reg=view?.registration;
+  return !!reg && !reg.manual && !!view.regions?.some(r =>
+    r.kind==="wall" && r.side===reg.side && r.estimated?.length);
+}
+
+// Retain complementary observations on the same physical wall. Prefer the
+// active preview, then checked views. Never fuse geometry across floors.
+export function facadeGroups(building,record,preview=false,active=null) {
+  const groups = new Map();
+  for (const [direction,view] of Object.entries(record?.views || {})) {
+    if (view.occluded || (!preview && (view.registration?.status!=="checked" || hasEstimatedWall(view)))) continue;
+    const p=projectView(building,view);
+    if (!p?.features.length) continue;
+    const reg=view.registration;
+    const key=[p.side.index,reg.floor??0,reg.inset??0].join("/");
+    const score=(direction===active?100000:0)+(reg.status==="checked"?10000:0)+p.features.length;
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push({view,p,direction,score});
+  }
+  return [...groups.values()].map(group=>{
+    group.sort((a,b)=>b.score-a.score);
+    const first=group[0], features=[];
+    for (const {direction,p} of group) {
+      for (const f of p.features) {
+        const close=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<.18;
+        const match=features.find(g=>g.kind===f.kind && !g.sources.includes(direction) &&
+          ((close(f.start,g.start) && close(f.end,g.end)) ||
+           (close(f.start,g.end) && close(f.end,g.start))));
+        if (match) match.sources.push(direction);
+        else features.push({...f,sources:[direction]});
+      }
+    }
+    return {...first,p:{...first.p,features}};
+  });
 }

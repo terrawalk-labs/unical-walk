@@ -191,7 +191,7 @@ def run_mapper(work, shape, focal, progress):
             "--output_type",
             "TXT",
         )
-        models.append(read_model(folder))
+        models.append((*read_model(folder), folder))
     if not models:
         raise ValueError("Nessuna sequenza con parallasse sufficiente")
     return max(models, key=lambda m: len(m[0]))

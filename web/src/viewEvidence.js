@@ -1,25 +1,29 @@
 import {rectify, unrectify} from "./registration.js";
 import {predictBuildingSurfaces, refineModelFromConfirmed, viewAspect} from "./projection3d.js";
 
-export function markMeasured(region, index) {
+// Manual estimates survive refits, but can never vote for geometry.
+export function markMeasured(region, index, mode="certain") {
   const old = region.measured ?? (region.confirmed ? region.pts.map((_,i)=>i) : []);
-  region.measured = index == null ? region.pts.map((_,i)=>i) : [...new Set([...old,index])];
-  region.confirmed = true;
-  region.predicted = false;
+  const edited = index == null ? region.pts.map((_,i)=>i) : [index];
+  const update = (indices, add) => [
+    ...indices.filter(i=>!edited.includes(i)), ...(add ? edited : [])
+  ].sort((a,b)=>a-b);
+  region.measured = update(old, mode==="certain");
+  region.estimated = update(region.estimated || [], mode==="estimate");
+  region.confirmed = region.measured.length>0;
+  region.predicted = !region.confirmed;
 }
 
 export function refreshRegions(building, view, dir, params) {
   if (!view.pose || view.occluded) return;
-  const kept = (view.regions || []).filter(r => r.confirmed || r.kind === "custom" || r.renamed || r.videoOutline);
+  const kept = (view.regions || []).filter(r => r.confirmed || r.estimated?.length || r.kind === "custom" || r.renamed || r.videoOutline);
   const ids = new Set([...kept.map(r=>r.id), ...(view.hiddenRegions || [])]);
   const suggestions = view.unposed ? [] : predictBuildingSurfaces(building, {...view.pose,dir}, viewAspect(view), params);
-  if (!view.confirmed) {
-    const byId = new Map(suggestions.map(r=>[r.id,r]));
-    for (const r of kept) {
-      const next = byId.get(r.id);
-      if (r.videoOutline || !next || next.pts.length !== r.pts.length || (r.confirmed && !r.measured)) continue;
-      r.pts = r.pts.map((pt,i)=>r.measured?.includes(i) ? pt : next.pts[i]);
-    }
+  const byId = new Map(suggestions.map(r=>[r.id,r]));
+  for (const r of kept) {
+    const next = byId.get(r.id);
+    if (r.videoOutline || !next || next.pts.length !== r.pts.length || (r.confirmed && !r.measured)) continue;
+    r.pts = r.pts.map((pt,i)=>r.measured?.includes(i) || r.estimated?.includes(i) ? pt : next.pts[i]);
   }
   view.regions = [...kept,...suggestions.filter(r=>!ids.has(r.id))];
   if (view.registration?.generated && view.registration.status !== "checked" &&
@@ -37,7 +41,7 @@ export function refit(building, record) {
   record.fit = {views:fit.viewCount, observations:fit.observations || 0, rmse:fit.rmse,
     corners:Object.keys(fit.params.tracks || {}).length};
   for (const [dir,v] of Object.entries(record.views)) {
-    if (v?.regions && !v.confirmed) refreshRegions(building, v, dir, record.model3d);
+    if (v?.regions) refreshRegions(building, v, dir, record.model3d);
   }
   return fit;
 }
@@ -45,7 +49,7 @@ export function refit(building, record) {
 // Keep prior geometry linked to its own frame when the same compass slot is reused.
 export function archiveView(record,dir) {
   const view = record.views?.[dir];
-  if (!view || !(view.confirmed || view.regions?.some(r=>r.confirmed) ||
+  if (!view || !(view.confirmed || view.regions?.some(r=>r.confirmed || r.estimated?.length) ||
       view.lines?.length || view.doors?.length || view.windows?.length || view.registration?.status==="checked")) return;
   const {photo, ...geometry} = view;
   (record.revisions ??= []).push({dir, archivedAt:new Date().toISOString(), view:structuredClone(geometry)});
@@ -69,7 +73,7 @@ export function transferAreas(views, targetDir) {
     const uv = rectify(source.corners);
     if (!uv) continue;
     for (const r of view.regions || []) {
-      if (r.kind!=="custom" || !r.confirmed || r.originId || existing.has(r.id) || !r.pts?.length) continue;
+      if (r.kind!=="custom" || !r.confirmed || r.estimated?.length || (r.measured && r.measured.length!==r.pts.length) || r.originId || existing.has(r.id) || !r.pts?.length) continue;
       const coords = r.pts.map(uv);
       if (coords.some(p=>!p)) continue;
       const pts = coords.map(project);

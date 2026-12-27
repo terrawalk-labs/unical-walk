@@ -1,7 +1,9 @@
 """Align a connected SfM model to gravity, metric motion and campus ENU."""
 
+import copy
 import csv
 import gzip
+import itertools
 import json
 from pathlib import Path
 
@@ -38,6 +40,19 @@ def samples(folder, name, columns, start):
 def sensors(folder, meta):
     start = meta["video_start_elapsed_ns"]
     data = {"sensor_orientation": meta.get("sensor_orientation_deg", 90)}
+    markers = folder / "markers.json"
+    data["baselines"] = []
+    if markers.is_file() and not markers.is_symlink():
+        notes = json.loads(markers.read_text())
+        for first, last in itertools.pairwise(notes):
+            if "camera_distance_from_previous_m" in last:
+                data["baselines"].append(
+                    (
+                        (first["timestamp_ns"] - start) * 1e-9,
+                        (last["timestamp_ns"] - start) * 1e-9,
+                        float(last["camera_distance_from_previous_m"]),
+                    )
+                )
     for key, fields in {
         "rotation": "qx qy qz qw",
         "game_rotation": "qx qy qz qw",
@@ -157,7 +172,7 @@ def inertial_scale(t, points, accel, attitude, q):
     return float(np.mean(estimates))
 
 
-def gps_fit(t, points, gps, origin):
+def gps_fit(t, points, gps, origin, fixed_scale=None):
     # Align in the horizontal plane only. Android GNSS altitude isn't DTM height.
     fixes = gps[
         (gps[:, 0] >= t[0]) & (gps[:, 0] <= t[-1]) & (gps[:, 3] > 0) & (gps[:, 3] <= 12)
@@ -194,6 +209,11 @@ def gps_fit(t, points, gps, origin):
     if np.linalg.matrix_rank(a) < 2:
         return None
     factor, offset = np.linalg.lstsq(a, obs[keep] / sigma[keep], rcond=None)[0]
+    if fixed_scale and abs(factor) > 1e-7:
+        if abs(abs(factor) / fixed_scale - 1) > 0.25:
+            raise ValueError("GPS e misure metriche incompatibili")
+        factor *= fixed_scale / abs(factor)
+        offset = np.average(obs[keep] - z[keep] * factor, weights=1.0 / sigma[keep]**2)
     errors = np.abs(z[keep] * factor + offset - obs[keep])
     span = abs(factor) * np.max(abs(z[keep] - np.mean(z[keep]))) * 2
     rms = float(np.mean(errors**2) ** 0.5)
@@ -256,6 +276,45 @@ def barometric_scale(z, dz):
     return float(np.mean(scales))
 
 
+def measured_scale(t, points, baselines):
+    """Use only bracketed marker times, never extrapolate across a tracking gap."""
+    estimates = []
+    for a, b, meters in baselines:
+        if not (t[0] <= a < b <= t[-1] and np.isfinite(meters) and meters > 0):
+            continue
+        indices = np.searchsorted(t, [a, b]).clip(1, len(t) - 1)
+        if max(t[indices] - t[indices - 1]) > 0.8:
+            continue
+        start, end = interp1d(t, points, axis=0)([a, b])
+        distance = np.linalg.norm(end - start)
+        if distance > 1e-6:
+            estimates.append(meters / distance)
+    if not estimates:
+        return None
+    if max(estimates) > 1.15 * min(estimates):
+        raise ValueError("Le distanze tra marker danno scale incompatibili")
+    return float(np.median(estimates))
+
+
+def camera_motion(frames):
+    """Signed displacement from the previous pose in its horizontal heading."""
+    for prev, cur in itertools.pairwise(frames):
+        d = np.subtract(cur["center"], prev["center"])
+        x, y = prev["forward"][:2]
+        length = np.hypot(x, y)
+        dt = (cur["pts_us"] - prev["pts_us"]) * 1e-6
+        cur["motion"] = {
+            "dt_s": dt,
+            "gap": dt > 1,
+            "straight_m": float(np.linalg.norm(d)),
+            "up_m": float(d[2]),
+            "forward_m": float((d[0] * x + d[1] * y) / length)
+            if length > 0.2
+            else None,
+            "right_m": float((d[0] * y - d[1] * x) / length) if length > 0.2 else None,
+        }
+
+
 def fuse(poses, pts, data, rotation):
     if len(poses) < 8:
         raise ValueError("Troppi pochi fotogrammi localizzati")
@@ -272,6 +331,15 @@ def fuse(poses, pts, data, rotation):
     }
     align, attitude, q = orientation(data, t, cameras, rotation, diagnostics)
     points = align.apply(centers - centers[0])
+    measured = measured_scale(t, points, data.get("baselines", []))
+    diagnostics["marker_scale"] = measured
+    tags = copy.deepcopy(data.get("apriltag", {}))
+    tag_scale = tags.get("scale")
+    if tags:
+        diagnostics["apriltag"] = tags
+    if tag_scale and measured and abs(measured / tag_scale - 1) > 0.15:
+        raise ValueError("Scala AprilTag incompatibile con gli spostamenti misurati")
+    measured = tag_scale or measured
     imu = inertial_scale(t, points, data["accel"], attitude, q)
     diagnostics["imu_scale"] = imu
     dz = barometric_motion(t, data["pressure"])
@@ -279,7 +347,7 @@ def fuse(poses, pts, data, rotation):
     diagnostics["barometer_scale"] = baro
     with gzip.open(GROUND) as f:
         grid = json.load(f)
-    gps = gps_fit(t, points, data["gps"], grid["origin"])
+    gps = gps_fit(t, points, data["gps"], grid["origin"], measured)
     frame = "relative"
     if gps:
         scale, yaw, offset, rms, count = gps
@@ -290,13 +358,15 @@ def fuse(poses, pts, data, rotation):
         align = yaw * align
         points[:, :2] += offset
         frame = "campus_xy"
-    elif imu or baro:
-        scale = imu or baro
+    elif measured or imu or baro:
+        scale = measured or imu or baro
         points *= scale
     else:
         raise ValueError(
-            "Scala non osservabile. Servono più spostamento GPS o accelerazioni misurabili."
+            "Scala non osservabile. Riprendi tag fissi da più posizioni o misura la distanza tra due posizioni della lente."
         )
+    if measured and any(s and abs(s / measured - 1) > 0.25 for s in (scale, imu)):
+        raise ValueError("Scala dei marker incompatibile con GPS o IMU")
     speed = np.linalg.norm(np.diff(points, axis=0), axis=1) / np.diff(t)
     if max(speed) > 25 or not np.isfinite(points).all():
         raise ValueError("Traiettoria discontinua o non valida")
@@ -308,6 +378,10 @@ def fuse(poses, pts, data, rotation):
         delta = dz - points[:, 2]
         diagnostics["barometer_mad_m"] = float(np.median(abs(delta - np.median(delta))))
     diagnostics["scale_m_per_unit"] = float(scale)
+    for tag in tags.get("tags", {}).values():
+        corners = align.apply(np.array(tag.pop("corners_units")) - centers[0]) * scale + points[0]
+        tag["corners_m"] = corners.tolist()
+        tag["center_m"] = corners.mean(axis=0).tolist()
     rotations = (align * cameras).as_matrix()
     frames = [
         {
@@ -321,9 +395,18 @@ def fuse(poses, pts, data, rotation):
         }
         for (i, _, _, n, err), center, r in zip(poses, points, rotations, strict=True)
     ]
+    camera_motion(frames)
     return {
         "reference": frame,
-        "source": "gps" if gps else "inertial" if imu else "pressure",
+        "source": "gps"
+        if gps
+        else "apriltag"
+        if tag_scale
+        else "markers"
+        if measured
+        else "inertial"
+        if imu
+        else "pressure",
         "frames": frames,
         "diagnostics": diagnostics,
     }
