@@ -1,3 +1,11 @@
+# [1.21.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.20.0...v1.21.0) (2026-12-27)
+
+
+### Features
+
+* add a heading strip, direct location cards and visible campus GLB export ([7293818](https://github.com/terrawalk-labs/unical-walk/commit/72938186bbfd68c51bf5af22db8d65163df3b44e))
+* queue campus captures and refit sparse survey points across camera views ([11161a1](https://github.com/terrawalk-labs/unical-walk/commit/11161a1efd63875630f0de40a4f9fbb2425a3677))
+
 # [1.20.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.19.0...v1.20.0) (2026-12-27)
 
 
