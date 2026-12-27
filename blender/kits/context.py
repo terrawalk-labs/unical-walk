@@ -10,6 +10,7 @@ from mathutils import Vector
 from kits.south_entrance import _add_cyl, _add_box_between
 from kits.cubo import _create_prism, _inset_polygon
 from kits.materials import apply_box_uv
+from kits.fronts import curtain_wall, folded_roof
 
 
 def build_landmarks_batch(buildings: list[dict], mats: dict, collection: bpy.types.Collection) -> list[bpy.types.Object]:
@@ -72,7 +73,7 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
         mats["roof_membrane"],    # 7
         mats["concrete"],         # 8
         mats["poli_red_ribbon"],  # 9
-        mats["skybridge_glass"],
+        mats["curtain"], mats["steel_dark"],
     ]
     bm = bmesh.new()
     for idx, b in enumerate(buildings):
@@ -91,8 +92,16 @@ def build_context_batch(buildings: list[dict], mats: dict, collection: bpy.types
             # Only the east end faces the water kiosk. Keep the hillside wing opaque.
             # Oblique local references mly_247568180438989 and mly_732674501990554.
             _create_prism(bm,fp[:4],base_z,30,4)
-            _create_prism(bm,fp[:4],30,top_z-.24,10)
-            _create_prism(bm,fp[:4],top_z-.24,top_z,4,cap_top=True)
+            curtain_wall(bm,fp[:4],30,top_z-1,10,11)
+            _create_prism(bm,fp[:4],top_z-1,top_z-.96,11,cap_top=True)
+            folded_roof(bm,fp[:4],top_z-.96,10,11)
+            a,edge_end = [Vector((*p,33.2)) for p in fp[:2]]
+            for i in range(5):
+                offset = Vector((.04*i,-.37*i,-.022*i*i))
+                _add_box_between(bm,a+offset,edge_end+offset,.39,.09,10)
+            for i in range(17):
+                p = a.lerp(edge_end,i/16)
+                _add_box_between(bm,p,p+Vector((.16,-1.5,-.35)),.055,.09,11)
             fp = [fp[0],*fp[3:]]
         if b.get("arcade"):
             # Separate the straight open-air colonnade from the covered arc

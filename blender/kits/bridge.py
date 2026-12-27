@@ -300,17 +300,21 @@ def build_ponte_bucci(
         ):
             if (fp1 - fp0).length < 1.5:
                 continue
-            f_mid = (fp0 + fp1) * 0.5
-            f_vec = fp1 - fp0
-            f_len = f_vec.length
-            f_fwd = f_vec.normalized()
-            _add_oriented_box(bm, f_mid - up * 0.16, f_fwd, right, up, stair_w, f_len + 0.28, 0.32, 3)
-            _add_oriented_box(bm, f_mid + up * 0.03, f_fwd, right, up, stair_w - 0.18, f_len + 0.24, 0.05, 1)
+            # Open steel flights. Keep the tread rise below the controller step.
+            count = max(2,math.ceil(abs(fp1.z-fp0.z)/.167))
+            run = abs((fp1-fp0).dot(axis))/count
+            for j in range(count):
+                p = fp0.lerp(fp1,(j+.5)/count)
+                _add_oriented_box(bm,p,axis,right,up,stair_w,run+.012,.06,1)
             for rside in (-1.0, 1.0):
                 roff = right * (rside * (stair_w * 0.5 - 0.08))
-                _add_box_between(bm, fp0 + roff + up * 0.96, fp1 + roff + up * 0.96, 0.07, 0.07, 6)
-                _add_box_between(bm, fp0 + roff, fp0 + roff + up * 0.98, 0.06, 0.06, 6)
-                _add_box_between(bm, fp1 + roff, fp1 + roff + up * 0.98, 0.06, 0.06, 6)
+                a,b = fp0+roff,fp1+roff
+                _add_box_between(bm,a-up*.09,b-up*.09,.1,.23,16)
+                for h in (.33,.65,1):
+                    tube(bm,a+up*h,b+up*h,.027,16)
+                for j in range(9):
+                    p = a.lerp(b,j/8)
+                    _add_box_between(bm,p,p+up,.05,.05,16)
                 _add_wall(fp0 + roff, fp1 + roff, min(fp0.z, fp1.z) - 1.2, max(fp0.z, fp1.z) + 1.4, pad=0.08)
         # Outer rail on top landing & support pier under mid landing
         o_rail = right * (side * (stair_w * 0.5 - 0.06))
@@ -357,14 +361,6 @@ def build_ponte_bucci(
                 arm = base + Vector((0, 0, tier_z)) + right * lside
                 _add_box_between(bm, base + Vector((0, 0, tier_z)), arm, 0.05, 0.05, 5)
                 _add_oriented_box(bm, arm, axis, right, up, 0.24, 0.24, 0.20, 7)
-
-    for i in range(3, len(profile) - 3, 2):
-        p = profile[i]
-        side = -1.0 if (i // 2) % 2 == 0 else 1.0
-        bc = Vector((p["x"], p["y"], p["deck_z"] + 0.06)) + right * (side * (half_w - 1.55))
-        _add_oriented_box(bm, bc + up * 0.44, axis, right, up, 0.54, 2.3, 0.08, 8)
-        _add_oriented_box(bm, bc + up * 0.22 - axis * 0.9, axis, right, up, 0.46, 0.14, 0.44, 6)
-        _add_oriented_box(bm, bc + up * 0.22 + axis * 0.9, axis, right, up, 0.46, 0.14, 0.44, 6)
 
     # Continuous approach ramp at North end grounded into hillside terrain
     # (South end s=0 now connects FLUSH to the circular Piazza Ingresso Sud in south_entrance.py!)

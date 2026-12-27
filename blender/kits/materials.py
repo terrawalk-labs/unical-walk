@@ -92,8 +92,8 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     n_t1 = _tileable_noise(rng, s, 5, 5)
     n_t2 = _tileable_noise(rng, s, 3, 20)
     subtle_band = ((yy % (s // 2)) < 2).astype(np.float32) * 0.08
-    terra_base = np.array([0.62, 0.25, 0.19], dtype=np.float32)
-    terra_albedo = terra_base[None, None, :] * (0.88 + 0.20 * n_t1[:, :, None] + 0.06 * n_t2[:, :, None] - subtle_band[:, :, None])
+    terra_base = np.array([0.665, 0.376, 0.276], dtype=np.float32)
+    terra_albedo = terra_base[None, None, :] * (0.94 + 0.10 * n_t1[:, :, None] + 0.03 * n_t2[:, :, None] - subtle_band[:, :, None])
     terra_rough = np.clip(0.74 + 0.18 * (1.0 - n_t2), 0.58, 0.94)
     make_set("cubo_terracotta", terra_albedo, terra_rough, 0.6 * n_t1 + 0.4 * n_t2 - subtle_band, strength=2.0, metallic=0.0)
 
@@ -108,13 +108,15 @@ def generate_textures(tex_dir: pathlib.Path) -> dict[str, dict]:
     for c in range(cols):
         cx0 = int(border + c * col_w + 8)
         cx1 = int(border + (c + 1) * col_w - 8)
-        gy0, gy1 = 22, int(s * 0.58)
+        gy0, gy1 = 22, int(s * 0.70)
         shade = 0.88 + 0.24 * float(rng.random())
-        glass_col = np.array([0.22, 0.31, 0.36], dtype=np.float32) * shade
+        glass_col = np.array([0.36, 0.43, 0.46], dtype=np.float32) * shade
         win_albedo[gy0:gy1, cx0:cx1] = glass_col[None, None, :] * (0.85 + 0.30 * n_g[gy0:gy1, cx0:cx1, None])
         win_rough[gy0:gy1, cx0:cx1] = 0.08
         win_h[gy0:gy1, cx0:cx1] = 0.15
-        sy0, sy1 = int(s * 0.62), s - 22
+        win_albedo[s//5:s//5+15, cx0:cx1] = [.87,.86,.81]
+        win_h[s//5:s//5+15, cx0:cx1] = .7
+        sy0, sy1 = int(s * 0.73), s - 22
         win_albedo[sy0:sy1, cx0:cx1] = np.array([0.82, 0.83, 0.81], dtype=np.float32) * (0.94 + 0.08 * n_g[sy0:sy1, cx0:cx1, None])
         win_rough[sy0:sy1, cx0:cx1] = 0.58
         win_h[sy0:sy1, cx0:cx1] = 0.45
@@ -356,6 +358,8 @@ def build_material_library(tex_dir: pathlib.Path) -> dict[str, bpy.types.Materia
         "foliage_oak": _make_pbr_mat("Mat_FoliageOak", sets["foliage"], tint=(0.92, 1.0, 0.84)),
         "foliage_pine": _make_pbr_mat("Mat_FoliagePine", sets["foliage"], tint=(0.72, 0.92, 0.74)),
         "foliage_cypress": _make_pbr_mat("Mat_FoliageCypress", sets["foliage"], tint=(0.56, 0.78, 0.56)),
+        "curtain": _make_simple_mat("Mat_Curtain", (.075,.155,.235), roughness=.16, metallic=.52),
+        "window_glass": _make_simple_mat("Mat_WindowGlass", (.13,.18,.19), roughness=.26, metallic=.32),
         "glass": _make_simple_mat("Mat_Glass", (0.18, 0.28, 0.36), roughness=0.08, metallic=0.80),
         "roof_membrane": _make_simple_mat("Mat_RoofMembrane", (0.46, 0.47, 0.48), roughness=0.84, metallic=0.0),
         "bark": _make_pbr_mat("Mat_Bark", sets["bark"]),

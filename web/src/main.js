@@ -307,7 +307,7 @@ const skyMat = new THREE.ShaderMaterial({
 scene.add(new THREE.Mesh(skyGeo, skyMat));
 
 // --- Lighting ---
-const hemiLight = new THREE.HemisphereLight(0xd2e6ff, 0x6c7a5a, 0.88);
+const hemiLight = new THREE.HemisphereLight(0xd2e6ff, 0xa78976, 0.88);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff2dc, 2.75);
@@ -348,8 +348,8 @@ function updateSun(hourFloat) {
   sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevDeg), THREE.MathUtils.degToRad(azDeg)).normalize();
   const warmth = THREE.MathUtils.clamp((elevDeg - 6) / 30, 0, 1);
   sunLight.color.setRGB(1.0, 0.74 + warmth * 0.23, 0.50 + warmth * 0.40);
-  sunLight.intensity = 1.2 + warmth * 1.9;
-  hemiLight.intensity = 0.52 + warmth * 0.36;
+  sunLight.intensity = 1.15 + warmth * 1.65;
+  hemiLight.intensity = 0.59 + warmth * 0.53;
   skyMat.uniforms.horizonColor.value.setRGB(0.84 - (1 - warmth) * 0.04, 0.72 + warmth * 0.16, 0.65 + warmth * 0.29);
   skyMat.uniforms.topColor.value.setRGB(0.18 + warmth * 0.06, 0.30 + warmth * 0.16, 0.50 + warmth * 0.23);
   scene.fog.color.copy(skyMat.uniforms.horizonColor.value);
@@ -2240,7 +2240,7 @@ async function init() {
       if (isTerrain) terrainMeshes.push(obj);
       // Each GLB primitive has a single material. Railings, lamps and shelter
       // frames must never act as floors or head-height ceilings.
-      const structure = /^(Mat_Concrete|Mat_Paving|Mat_Asphalt|Mat_CoveredResin|Mat_SidewalkPink|Mat_BridgeGrate|Mat_GrassPark)/.test(obj.material.name);
+      const structure = /^(Mat_Concrete|Mat_Paving|Mat_SidewalkPink|Mat_Asphalt|Mat_CoveredResin|Mat_SidewalkPink|Mat_BridgeGrate|Mat_GrassPark)/.test(obj.material.name);
       if (isGround || ((isBridge || isSouth || parentName.includes("Viale_delle_Scienze")) && structure)) walkableMeshes.push(obj);
       if (!zoneGroups.has(parentName)) zoneGroups.set(parentName, []);
       zoneGroups.get(parentName).push(obj);

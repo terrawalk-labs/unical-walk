@@ -495,7 +495,7 @@ def build_south_entrance(
     # mapped stair opening clear between the short and long returns.
     low_wall(ground(28.3,73.2),ground(30.65,73.2),1.08)
     low_wall(ground(34,73.2),ground(55.2,73.2),1.08)
-    for u,s in ((38,72.8),(51,72.8),(40,90),(23,765),(49,759),(49,834)):
+    for u,s in ((38,72.8),(51,72.8),(40,90)):
         twin_light(ground(u,s))
     for flight in se.get("court_stairs", []):
         a,b = [Vector(v)+up*.22 for v in flight["points"]]

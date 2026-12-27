@@ -15,6 +15,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 from kits.materials import apply_box_uv
+from kits.fronts import suspended_hall, escape_stair, curtain_wall
 
 
 def _create_prism(bm: bmesh.types.BMesh, footprint: list[tuple[float, float]], z0: float, z1: float, mat_idx: int, cap_top: bool = True, cap_bot: bool = False) -> None:
@@ -184,7 +185,7 @@ def build_cubi_batch(
         mats["solar_panel"],      # 4 dark PV solar arrays on Cubi roofs
         mats["concrete_dark"],    # 5 HVAC penthouse & deep foundation
         mats["steel_dark"],       # 6 doorway portal frame
-        mats["marking_white"], mats["glass_shelter"], mats["skybridge_glass"],
+        mats["marking_white"], mats["window_glass"], mats["skybridge_glass"], mats["curtain"],
     ]
 
     profile = bridge_data["profile"] if bridge_data else []
@@ -232,6 +233,10 @@ def build_cubi_batch(
         if cubo_role == "bridge_wing":
             wing_bot_z = float(b.get("bridge_deck_z", deck_info[0] if deck_info else base_z + 10.5)) - 0.6
             wing_bot_z = max(wing_bot_z, base_z + 5.5)
+            if b["name"] == "29B" and len(fp) == 4:
+                suspended_hall(bm, fp, wing_bot_z, top_z)
+                _create_prism(bm, fp, top_z, top_z+.18, 3, cap_top=True)
+                continue
             # Corner terracotta/concrete structural columns leaving HUGE open underpass below!
             for vx, vy in fp:
                 _add_facade_pier(
@@ -291,7 +296,7 @@ def build_cubi_batch(
                 mid_e = (p0 + p1) * 0.5
                 if n_out.dot(mid_e - Vector((cx, cy, 0.0))) < 0:
                     n_out = -n_out
-                if _survey_bays(bm,b.get("name"),i,p0,p1,n_out,ground_avg_b,top_z):
+                if _survey_bays(bm,b.get("name"),i,p0,p1,n_out,ground_max_b+.075,top_z):
                     continue
                 _add_facade_pier(bm, p0, n_out, t_dir, base_z + 1.2, top_z + 0.35, depth=0.30, thick=1.4, mat_idx=0)
                 num_bays = max(1, int(edge.length // 6.0))
@@ -306,7 +311,7 @@ def build_cubi_batch(
             if best_door_edge is not None and not surveyed:
                 p0, p1, t_dir, n_out = best_door_edge
                 door_count = 3 if best_door_len >= 18.0 else 2
-                door_z = max(ground_avg_b, float(b.get("ground_min", base_z)) + 0.2)
+                door_z = min(ground_max_b, ground_avg_b+.65)+.14
                 for dk in range(door_count):
                     u = (dk + 1) / (door_count + 1)
                     _add_ground_door_portal(bm, p0.lerp(p1, u), t_dir, n_out, door_z, door_w=3.0, door_h=2.65)
@@ -324,8 +329,11 @@ def build_cubi_batch(
 
         # Foundation BELOW lobby floor only so lobby interior stays hollow (tightly anchored under hillside)
             # Lower-storey windows face the courts below the deck.
+            if b["name"] == "30B":
+                edge = max(zip(fp,fp[1:]+fp[:1]), key=lambda pair: pair[1][1]-pair[0][1])
+                escape_stair(bm,bm_floor,*edge,b["ground_max"]+.14)
             _create_prism(bm, win_fp, base_z, lobby_z0-.12, 1)
-            _create_prism(bm, fp, base_z, base_z+2, 0)
+            _create_prism(bm, fp, base_z, min(lobby_z0-.12,b["ground_max"]+.32), 0)
             for level in range(3):
                 band = lobby_z0 - level*3.85
                 if band > base_z+2:
@@ -416,7 +424,7 @@ def build_cubi_batch(
 
             curtain = b["id"] == "w1279356354"
             if curtain:
-                _create_prism(bm, fp, upper_z0, top_z-.24, 9)
+                curtain_wall(bm,fp,upper_z0,top_z-.24,10,6)
                 _create_prism(bm, fp, top_z-.24, top_z, 6, cap_top=True)
             else:
                 _create_prism(bm, win_fp, upper_z0, top_z - 0.5, 1, cap_top=True)
@@ -515,7 +523,7 @@ def build_cubi_batch(
                     best_g_edge = (p0, p1, t_dir, n_out)
             if best_g_edge is not None:
                 p0, p1, t_dir, n_out = best_g_edge
-                door_z = float(b.get("ground_avg", base_z + 1.5))
+                door_z = min(b["ground_max"], b["ground_avg"]+.65)+.14
                 if not is_enterable or (deck_info is None or door_z + 3.0 < deck_info[0]):
                     _add_ground_door_portal(bm, p0.lerp(p1, 0.5), t_dir, n_out, door_z, door_w=2.4, door_h=2.6)
 
@@ -537,6 +545,17 @@ def build_cubi_batch(
     for m in mat_list:
         obj.data.materials.append(m)
     apply_box_uv(obj, scale=0.22)
+    # Fit the six-pane module to each exposed storey, not world-space Z.
+    uv = mesh.uv_layers.active.data
+    for face in mesh.polygons:
+        if face.material_index != 1 or abs(face.normal.z) > .1:
+            continue
+        coords = [mesh.vertices[mesh.loops[i].vertex_index].co for i in face.loop_indices]
+        bottom,top = min(p.z for p in coords),max(p.z for p in coords)
+        period = (top-bottom)/max(1,round((top-bottom)/3.85))
+        if period > .1:
+            for i,p in zip(face.loop_indices,coords):
+                uv[i].uv.y = (p.z-bottom)/period
     collection.objects.link(obj)
 
     floor_objs = []
@@ -547,6 +566,7 @@ def build_cubi_batch(
         bm_floor.free()
         fobj = bpy.data.objects.new("UniCal_CubiFloors", fmesh)
         fobj.data.materials.append(mats["paving"])
+        fobj.data.materials.append(mats["steel_dark"])
         apply_box_uv(fobj, scale=0.28)
         collection.objects.link(fobj)
         floor_objs.append(fobj)

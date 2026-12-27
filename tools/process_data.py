@@ -375,6 +375,11 @@ def main() -> int:
     court = 211 + np.interp(across, [24, 60, 76, 110], [0, 2, 3.8, 3.8])
     blend_pad(court, np.maximum.reduce([-across-52, across-107, 720-station, station-856]), 38)
 
+    # Continuous sill and tiled walk in the 28–31 courts. The old linear
+    # car-park ramp ran THROUGH the classrooms. Leave one grid cell of
+    # clearance around each facade before transitioning up to the east.
+    blend_pad(211.55, np.maximum.reduce([16-across, across-68, 720-station, station-842]), 18)
+
     # Add a center only where the two original triangles miss the bare earth.
     # No edge subdivisions, so neighbouring cells always share the same edge.
     rel_z = rel_z.round(2)
@@ -799,7 +804,8 @@ def main() -> int:
                     })
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    from campus_surfaces import build_surfaces, open_passages
+    from campus_surfaces import build_surfaces, open_passages, square_cubi
+    square_cubi(buildings, axis, right_vec)
     open_passages(buildings, roads)
     surfaces, paved = build_surfaces(roads, areas, buildings, spine_start, axis, right_vec,
                                      gx0, gy0, step, rel_z, centers)
@@ -1049,10 +1055,16 @@ def main() -> int:
         for el in vraw.get("elements", []):
             _collect_node_el(el)
 
+    # Leave full clearance for a 1.90 x .50 m seat, including at crossings.
+    clearways = unary_union([LineString([p[:2] for p in r["points"]]).buffer(
+        r["width"]/2 + (3 if r["name"] == "Viale delle Scienze" else 0))
+        for r in roads if len(r["points"]) >= 2])
     benches_out = []
     for nid, item in sorted(bench_nodes_by_id.items()):
         bx, by = proj.to_xy(item["lat"], item["lon"])
         if gx0 <= bx <= gx1 and gy0 <= by <= gy1:
+            if clearways.distance(Point(bx, by)) < 1.1:
+                continue
             benches_out.append({
                 "id": f"n{nid}",
                 "x": round(float(bx), 2),

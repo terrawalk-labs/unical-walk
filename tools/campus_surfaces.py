@@ -60,6 +60,8 @@ def build_surfaces(roads, areas, buildings, origin, axis, right, x0, y0, step, h
         else:
             solids.append(footprint)
         if building["category"] == "cubo":
+            if building["name"] in ("28A","28B","30A","30B","31A","31B"):
+                layers["foot"].append(footprint.buffer(1.65, join_style="mitre"))
             layers["court"].append(footprint.buffer(2.15, join_style="mitre"))
 
     # Supplemental paving inferred from the entrance and DeMaCS views.
@@ -220,3 +222,46 @@ def open_passages(buildings, roads):
         b["supports"] = [list(part.exterior.coords)[:-1] for part in parts if part.area > 1]
         b["top_z"] = max(float(b["top_z"]), float(b["ground_max"]) + 5.5)
         b["soffit"] = min(b["top_z"]-1.5, b["ground_max"]+4.0)
+
+
+def square_cubi(buildings, axis, right):
+    """Fit near-axial edges jointly without changing vertex or facade IDs."""
+    basis = np.array([axis, right])
+    rings = [b for b in buildings if b["category"] == "cubo" and b["name"] and len(b["footprint"]) >= 4]
+    pts = {tuple(p): np.array(p) @ basis.T for b in rings for p in b["footprint"]}
+    moved = {p: v.copy() for p,v in pts.items()}
+    for k in range(2):
+        groups = {p:{p} for p in pts}
+        for b in rings:
+            ring = list(map(tuple,b["footprint"]))
+            for p,q in zip(ring, ring[1:]+ring[:1]):
+                delta = abs(pts[p]-pts[q])
+                if delta[k] > min(1.05, .12*delta[1-k]):
+                    continue
+                group = groups[p] | groups[q]
+                if np.ptp([pts[x][k] for x in group]) > 1.05:
+                    continue
+                for x in group:
+                    groups[x] = group
+        for p,group in groups.items():
+            moved[p][k] = np.mean([pts[x][k] for x in sorted(group)])
+    # Reject the entire connected edit around any self-intersection, collapse
+    # or large change. Shared edges must always remain shared.
+    result = {p:list(np.round(np.linalg.solve(basis,v),2)) for p,v in moved.items()}
+    while True:
+        bad = set()
+        for b in rings:
+            old = list(map(tuple,b["footprint"]))
+            new = [result[p] for p in old]
+            poly = Polygon(new)
+            if (not poly.is_valid or poly.exterior.is_ccw != Polygon(old).exterior.is_ccw
+                    or abs(poly.area/Polygon(old).area-1)>.055
+                    or np.min(np.linalg.norm(np.diff(new+[new[0]],axis=0),axis=1)) < .12):
+                bad.update(p for p in old if result[p]!=list(p))
+        if not bad:
+            break
+        for p in bad:
+            result[p] = list(p)
+    for b in rings:
+        b["footprint"] = [result[tuple(p)] for p in b["footprint"]]
+        b["area_m2"] = round(Polygon(b["footprint"]).area,1)

@@ -324,8 +324,8 @@ def build_viale(roads, terrain, mats, collection):
             if (a-b).length<.5:
                 continue
             normal = Vector((b.y-a.y,a.x-b.x,0)).normalized()
-            # Approximate campus-facing verge only. Leave side accesses clear.
-            if normal.x>0:
+            # East side has the planted divider. Raised tile walk faces campus.
+            if normal.x<0:
                 normal.negate()
             def border(offset,h):
                 for v in (a,b):
@@ -334,15 +334,41 @@ def build_viale(roads, terrain, mats, collection):
                     yield q
             if any((v-(a+b)/2).length < 8 for v in junctions):
                 continue
-            _add_box_between(bm,*border(1.7,-.015),2.35,.24,0)
-            _add_box_between(bm,*border(2.87,.08),.14,.20,1)
-            _add_box_between(bm,*border(.37,.32),.62,.65,2)
-            _add_box_between(bm,*border(.37,.66),.48,.13,2)
+            _add_box_between(bm,*border(1.86,.015),2.34,.24,0)
+            _add_box_between(bm,*border(.33,.077),.66,.19,1)
+            normal.negate()
+            _add_box_between(bm,*border(.96,.074),1.85,.24,3)
+            _add_box_between(bm,*border(.09,.098),.18,.23,1)
+            _add_box_between(bm,*border(1.90,.17),.12,.24,1)
+            normal.negate()
+            _add_box_between(bm,*border(3.02,.08),.14,.20,1)
+            # Shared rings keep the rounded hedge inexpensive along the avenue.
+            left,right = border(.31,.28)
+            count = max(1,math.ceil((right-left).length/1.1))
+            previous = None
+            for j in range(count+1):
+                center = left.lerp(right,j/count)
+                ring = []
+                for k in range(9):
+                    angle = 2*math.pi*k/9
+                    r = 1+.115*math.sin(center.y*2.7+k*1.72)
+                    q = center+normal*(.31*r*math.cos(angle))
+                    q.z += .45*r*math.sin(angle)
+                    ring.append(bm.verts.new(q))
+                if previous:
+                    for k in range(9):
+                        face = bm.faces.new([previous[k-1],previous[k],ring[k],ring[k-1]])
+                        face.material_index = 2
+                        face.smooth = True
+                if j in (0,count):
+                    bm.faces.new(ring).material_index = 2
+                previous = ring
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("Viale_Mesh")
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new("Viale_delle_Scienze",mesh)
-    for m in ("asphalt","concrete","hedge_dark"):
+    for m in ("asphalt","concrete","hedge_dark","sidewalk_pink"):
         mesh.materials.append(mats[m])
     apply_box_uv(obj,scale=.24)
     collection.objects.link(obj)
