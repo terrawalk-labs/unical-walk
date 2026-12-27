@@ -1,3 +1,10 @@
+# [1.19.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.18.0...v1.19.0) (2026-12-27)
+
+
+### Features
+
+* transfer survey traces between camera views and refine the UniCal campus model ([0f771cd](https://github.com/terrawalk-labs/unical-walk/commit/0f771cd7012351419b2200b84da8ef6fa143a51e))
+
 # [1.18.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.17.0...v1.18.0) (2026-12-27)
 
 
