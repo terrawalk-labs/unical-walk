@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/unical-walk-hero.png" width="100%" alt="UniCal Walk — Ponte Pietro Bucci e Cubi in 3D" />
+  <img src="docs/assets/unical-walk-hero.png" width="680" alt="UniCal Walk — Ponte Pietro Bucci e Cubi in 3D" />
 </p>
 
 <h1 align="center">
@@ -19,11 +19,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/terrawalk-labs/unical-walk/releases/latest"><img src="https://img.shields.io/github/v/release/terrawalk-labs/unical-walk?label=version" alt="Release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/terrawalk-labs/unical-walk" alt="License" /></a>
-  <a href="https://github.com/sponsors/pierspad"><img src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github&style=flat" alt="GitHub Sponsors" /></a>
-  <a href="https://buymeacoffee.com/pierspad"><img src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Donate-yellow?logo=buymeacoffee" alt="Buy Me a Coffee" /></a>
+  <a href="https://github.com/terrawalk-labs/unical-walk/releases/latest"><img src="docs/assets/release.svg" alt="Ultima release" /></a>
+  <a href="https://github.com/pierspad"><img src="https://img.shields.io/badge/Pierpaolo_Spadafora-24292f?logo=github" alt="Pierpaolo Spadafora" /></a>
+  <a href="https://pierspad.com"><img src="https://img.shields.io/badge/pierspad.com-33758a" alt="Sito personale" /></a>
+</p>
+
+<p align="center">
+  Se vuoi sostenere il progetto con una donazione<br>
   <a href="https://ko-fi.com/pierspad"><img src="https://img.shields.io/badge/Ko--fi-Support-ff5e5b?logo=ko-fi" alt="Ko-fi" /></a>
+  <a href="https://buymeacoffee.com/pierspad"><img src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Donate-yellow?logo=buymeacoffee" alt="Buy Me a Coffee" /></a>
+  <a href="https://github.com/sponsors/pierspad"><img src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=github&style=flat" alt="GitHub Sponsors" /></a>
 </p>
 
 ## Quick Start
@@ -34,6 +39,8 @@
 ```
 
 Controlli: **`[1]`** Omino · **`[2]`** Auto · **`[3]`** Orbita libera · **`M`** Mappa · **`H`** Menù · **`U`** HUD.
+
+[Contribuisci alla mappa](CONTRIBUTING.md) · [Licenza](LICENSE)
 
 ## Documentazione
 
