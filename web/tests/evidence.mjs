@@ -164,3 +164,22 @@ assert.equal(nearestStreet([{name:"Via",pts:[[2,1],[9,1]]}],5,27),"");
 assert.equal(campusGuide({venues:[{kind:"lawyer"},{kind:"restaurant"}]}).venues.length,1);
 console.log("Ground and wall transfer, manual overrides, archived poses and street names OK");
 }
+
+const partial={views:{N:view(0,1600,900),E:view(90,900,1200)}};
+partial.views.N.confirmed=false;
+refit(b,partial);
+assert.equal(partial.fit.corners,1);
+for(const r of partial.views.N.regions) delete r.measured;
+refit(b,partial);
+assert.equal(partial.fit.corners,0);
+
+const tilted=view(0,1600,900);
+tilted.pose.dir="N";
+const synthetic=predictBuildingSurfaces(b,tilted.pose,16/9,{rotation:{N:[3,-2]}})[0];
+markMeasured(synthetic,null);
+tilted.regions=[synthetic];
+tilted.confirmed=false;
+const fitted=refit(b,{views:{N:tilted}});
+assert.ok(fitted.params.rotation.N[0]>1 && fitted.params.rotation.N[0]<=4);
+assert.ok(fitted.params.rotation.N[1]<0);
+assert.equal(tilted.pose.actual.heading_deg,0);

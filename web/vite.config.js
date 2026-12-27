@@ -3,6 +3,9 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "/unical-walk/",
+  // API writes the survey snapshots after each capture. Reloading here
+  // would interrupt the queue before the next direction.
+  server: {watch: {ignored: ["**/public/survey/*.json"]}},
   build: {
     chunkSizeWarningLimit: 600,
     rollupOptions: {

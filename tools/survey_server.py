@@ -915,6 +915,9 @@ class SurveyHandler(BaseHTTPRequestHandler):
             # The cache is in memory only. Store just the accepted transform.
             previous = {}
             old = build_survey_data._scan_private_building_views().get(bid,{})
+            if body.get("missing_only") and any(view["dir"] in old for view in clean_views):
+                self._send_json({"ok": False, "error": "Foto già presente. Ricarica la coda."}, status=409)
+                return
             for view in clean_views:
                 key = view["dir"]
                 path = _safe_photo_path(old[key]) if key in old else None

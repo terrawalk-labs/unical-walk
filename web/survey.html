@@ -23,6 +23,7 @@
         <div id="search-results" class="search-results hidden"></div>
       </div>
 
+      <button id="cart-open" class="icon-btn hidden" title="Ctrl + clic per selezionare più sagome">Coda</button>
       <div class="segmented" role="tablist">
         <button id="tool-buildings" class="seg-btn active" type="button">
           <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4"/></svg>
@@ -90,6 +91,7 @@
         <input id="surface-label" class="field-inline" type="text" placeholder="Nome / tag (es. Marciapiede 30A)" maxlength="60" />
         <label>H m <input id="surface-height" type="number" min="0" max="40" step="0.05" value="0.15" /></label>
         <span id="point-count">Clicca almeno tre vertici</span>
+        <label><input id="smooth-ground" type="checkbox"> Arrotonda bordi · spline (3–64 punti)</label>
         <button id="undo-point" type="button">Annulla punto</button>
         <label><input id="checked-ground" type="checkbox"> Verificato</label>
         <button id="finish-ground" type="button">Chiudi poligono</button>
@@ -212,6 +214,19 @@
 
         <div class="drawer-section">
           <div class="sec-label">8 viste orbitali</div>
+          <div id="earth-cart" class="hidden">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="icon-btn" id="cart-toggle"></button>
+              <button type="button" class="icon-btn primary" id="cart-start"></button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0">
+              <button type="button" class="icon-btn" id="cart-all">Cubi e mense</button>
+              <button type="button" class="icon-btn" id="cart-clear">Svuota</button>
+              <select id="cart-delay" aria-label="Pausa tra foto"><option value="10">10 s</option><option value="40">40 s</option></select>
+            </div>
+            <small id="cart-summary"></small>
+            <div id="cart-progress" role="status"></div>
+          </div>
           <div id="compass-grid" class="compass-grid"></div>
           <button id="open-tracer-btn" class="icon-btn primary full" type="button">
             <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
@@ -442,10 +457,12 @@
             </div>
             <button id="register" class="icon-btn full" type="button" title="Segna manualmente i 4 angoli di una parete verticale">Calibra muro manuale</button>
             <button id="transfer-areas" class="icon-btn full" type="button">Riprendi sagome dalle altre viste</button>
+            <button id="find-openings" class="icon-btn full" type="button">Proponi aperture e scala 30B</button>
             <button id="refine-image" class="icon-btn full" type="button">Affina angoli sulla foto</button>
             <button id="trace-ground" class="icon-btn full" type="button">Proietta la sagoma a terra</button>
             <button id="trace-wall" class="icon-btn full" type="button">Proietta la sagoma sul muro</button>
             <button id="verify-region" class="icon-btn full" type="button">Verifica tutti gli angoli dell’area selezionata</button>
+            <small>Seleziona una figura per vederne i punti. Ctrl + clic sul bordo aggiunge un vertice. Le facciate e i tetti vengono copiati per conservare i riferimenti 3D.</small>
             <button id="reset-predictions" class="icon-btn full" type="button" title="Rigenera Tetto e Pareti predette dal modello 3D">Ricalcola predizioni 3D</button>
             <div class="menu-sep"></div>
             <label class="menu-row" title="Quando attiva, questi elementi entrano anche nel modello 3D pubblico">

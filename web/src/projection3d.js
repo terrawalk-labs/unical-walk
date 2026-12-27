@@ -59,7 +59,7 @@ function hasActualPose(pose) {
   );
 }
 
-export function cameraBasis(b, pose, extraCamDz = 0) {
+export function cameraBasis(b, pose, extraCamDz = 0, rotation) {
   const [cx, cy] = buildingCenter(b);
   const baseAsl = b?.lidar?.dtm_m ?? b?.ground_asl_m ?? 210;
   if (pose?.frame) {
@@ -88,6 +88,11 @@ export function cameraBasis(b, pose, extraCamDz = 0) {
     fovDeg = 35;
   }
 
+  // Keep the source camera metadata intact. Fit only small orbital corrections.
+  if(rotation){
+    hRad+=rotation[0]*Math.PI/180;
+    tRad=Math.max(0,Math.min(Math.PI/2,tRad+rotation[1]*Math.PI/180));
+  }
   // Heading h is the direction the camera looks TOWARD (0 = looking North from South).
   const C = [
     T[0] - dist * Math.sin(tRad) * Math.sin(hRad),
@@ -104,7 +109,7 @@ export function cameraBasis(b, pose, extraCamDz = 0) {
 export function projectPoint3D(pt3, b, pose, aspect = 16 / 9, rawParams = DEFAULT_PARAMS) {
   const params = rawParams || DEFAULT_PARAMS;
   const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
-  const basis = cameraBasis(b, pose, legacyDz);
+  const basis = cameraBasis(b, pose, legacyDz, params.rotation?.[pose?.dir]);
   return projectWithBasis(pt3, basis, aspect, params);
 }
 
@@ -135,7 +140,7 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
   const baseH = b.height_m || (b.levels || 3) * 3.6;
   const H = Math.max(2, baseH + (params.dh || 0));
   const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
-  const camera = cameraBasis(b, pose, legacyDz);
+  const camera = cameraBasis(b, pose, legacyDz, params.rotation?.[pose?.dir]);
   const { C } = camera;
   const point = (index, top) => {
     const [x,y] = fp[index];
@@ -248,10 +253,11 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
   const legacyDirs = new Set();
 
   for (const [dir, view] of Object.entries(viewsMap || {})) {
-    if (!view?.pose || view.occluded || view.confirmed === false || view.unposed) continue;
+    if (!view?.pose || view.occluded || view.unposed) continue;
     const pose = { ...view.pose, dir };
     const seen = new Map();
     for (const r of view.regions || []) {
+      if (view.confirmed===false && !Array.isArray(r?.measured)) continue;
       if (!r?.confirmed || !Array.isArray(r.pts)) continue;
       for (const [j, target] of r.pts.entries()) {
         // Old confirmed regions have no measured-index list. New edits are point-specific.
@@ -278,12 +284,28 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
     }
   }
 
+  // Three spread-out landmarks constrain rotation. Avoid fitting collinear edges.
+  params.rotation={};
+  for(const dir of dirs){
+    const points=obs.filter(o=>o.pose.dir===dir);
+    if(points.length<3 || points[0].pose.frame) continue;
+    const [x,y]=points[0].target;
+    const [u,v]=points.reduce((a,{target:t})=>
+      Math.hypot(t[0]-x,t[1]-y)>Math.hypot(a[0]-x,a[1]-y)?t:a,[x,y]);
+    if(points.some(({target:[a,b]})=>Math.abs((u-x)*(b-y)-(v-y)*(a-x))>.003))
+      params.rotation[dir]=[0,0];
+  }
+  const rotations=Object.values(params.rotation);
+  if(!rotations.length) delete params.rotation;
+
   // Evaluating the solver repeatedly used to rebuild a camera per vertex.
   const cache = new Map();
   function basis(o,p) {
     const dir = o.pose.dir;
     const dz = legacyDirs.has(dir) ? p.viewDz?.[dir] || 0 : 0;
-    if (cache.get(dir)?.dz !== dz) cache.set(dir, {dz, basis:cameraBasis(b,o.pose,dz)});
+    const rot=p.rotation?.[dir], prev=cache.get(dir);
+    if(prev?.dz!==dz || prev.heading!==rot?.[0] || prev.tilt!==rot?.[1])
+      cache.set(dir,{dz,heading:rot?.[0],tilt:rot?.[1],basis:cameraBasis(b,o.pose,dz,rot)});
     return cache.get(dir).basis;
   }
   delete params.tracks;
@@ -323,6 +345,7 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
       const vdz = p.viewDz[d] || 0;
       reg += 2e-6 * vdz * vdz;
     }
+    for(const [a,b] of rotations) reg+=3e-7*(a*a+b*b)/viewCount;
     return err / obs.length + reg;
   }
 
@@ -349,6 +372,13 @@ export function refineModelFromConfirmed(b, viewsMap, aspect = 16 / 9, initialPa
   let bestLoss = evalError(params);
   for (let sweep = 0; enoughForGlobalFit && sweep < 38; sweep++) {
     const decay = Math.pow(0.84, sweep);
+    for(const rot of rotations) for(const axis of [0,1]) for(const sign of [-1,1]){
+      const old=rot[axis];
+      rot[axis]=Math.min(4,Math.max(-4,old+sign*decay));
+      const loss=evalError(params);
+      if(loss<bestLoss) bestLoss=loss;
+      else rot[axis]=old;
+    }
     // Optimize per-view camera lift first for legacy screenshots without pose.actual
     for (const d of legacyDirs) {
       const step = 2.0 * decay;

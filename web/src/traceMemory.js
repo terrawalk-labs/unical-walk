@@ -7,7 +7,7 @@ export const flatSite = b => ["plaza","parking"].includes(b?.entity_type);
 export function groundXYZ(b, view, [x,y], p={oy:.008}) {
   if (!view?.pose || view.unposed) return null;
   const {C,right,forward,up,fovDeg,frame}=cameraBasis(b,view.pose,
-    view.pose.actual ? 0 : p.viewDz?.[view.pose.dir] || 0);
+    view.pose.actual ? 0 : p.viewDz?.[view.pose.dir] || 0,p.rotation?.[view.pose.dir]);
   const k=Math.tan(fovDeg*Math.PI/360)*(p.fovScale||1);
   const u=frame?(x-frame.cx)/frame.fx:2*(x-.5-(p.ox||0))*k*viewAspect(view);
   const v=frame?(frame.cy-y)/frame.fy:2*(.5+(p.oy||0)-y)*k;
