@@ -18,7 +18,13 @@ export function refreshRegions(building, view, dir, params) {
   if (!view.pose || view.occluded) return;
   const kept = (view.regions || []).filter(r => r.confirmed || r.estimated?.length || r.kind === "custom" || r.renamed || r.videoOutline);
   const ids = new Set([...kept.map(r=>r.id), ...(view.hiddenRegions || [])]);
-  const suggestions = view.unposed ? [] : predictBuildingSurfaces(building, {...view.pose,dir}, viewAspect(view), params);
+  const roof = kept.find(r=>r.id==="roof" && r.confirmed && !r.videoOutline &&
+    r.pts.length===building.footprint_m?.length);
+  const pins = new Map();
+  roof?.pts.forEach((pt,i)=>{
+    if ((!roof.measured || roof.measured.includes(i)) && !roof.estimated?.includes(i)) pins.set(i,pt);
+  });
+  const suggestions = view.unposed ? [] : predictBuildingSurfaces(building, {...view.pose,dir}, viewAspect(view), params,pins);
   const byId = new Map(suggestions.map(r=>[r.id,r]));
   for (const r of kept) {
     const next = byId.get(r.id);

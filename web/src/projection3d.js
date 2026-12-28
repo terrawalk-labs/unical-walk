@@ -132,7 +132,7 @@ function anyVisible(pts) {
   return pts.some(([x, y]) => x >= -0.2 && x <= 1.2 && y >= -0.2 && y <= 1.2);
 }
 
-export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = null) {
+export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = null, roofPins = null) {
   const fp = b?.footprint_m || [];
   if (fp.length < 3 || !pose) return [];
   const params = { ...DEFAULT_PARAMS, ...(rawParams || {}) };
@@ -142,11 +142,27 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
   const legacyDz = !hasActualPose(pose) && pose?.dir ? Number(params.viewDz?.[pose.dir]) || 0 : 0;
   const camera = cameraBasis(b, pose, legacyDz, params.rotation?.[pose?.dir]);
   const { C } = camera;
-  const point = (index, top) => {
+  const point = (index, top, usePin=true) => {
     const [x,y] = fp[index];
-    const track = params.tracks?.[cornerKey(index, top)];
-    const xyz = track?.anchor?.[0] === x && track.anchor[1] === y ? track.xyz : null;
-    return projectWithBasis(xyz || [x, y, top ? H : 0], camera, aspect, params);
+    function tracked(high) {
+      const t = params.tracks?.[cornerKey(index,high)];
+      return t?.anchor?.[0]===x && t.anchor[1]===y ? t.xyz : null;
+    }
+    const roof = tracked(true), base = tracked(false);
+    const upper = roof || [base?.[0] ?? x, base?.[1] ?? y, H];
+    const lower = base || [upper[0],upper[1],0];
+    const pin = usePin && roofPins?.get(index);
+    if (!pin) return projectWithBasis(top ? upper : lower, camera, aspect, params);
+    if (top) return [...pin];
+    const a = projectWithBasis(upper,camera,aspect,params);
+    const btm = projectWithBasis(lower,camera,aspect,params);
+    if (!a || !btm) return btm;
+    // Carry the observed image residual down a vertical edge at fixed camera
+    // depth. Perspective shrinks the residual for the more distant endpoint.
+    const shift = [params.dx,params.dy,params.dz];
+    const depth = pt => dot(pt.map((v,k)=>v+shift[k]-C[k]),camera.forward);
+    const scale = depth(upper)/depth(lower);
+    return btm.map((v,k)=>v+(pin[k]-a[k])*scale);
   };
 
   // Flat ground entities: parkings, plazas, or ultra-low slabs
@@ -175,6 +191,27 @@ export function predictBuildingSurfaces(b, pose, aspect = 16 / 9, rawParams = nu
   const out = [];
 
   // 1. Roof polygon (top of footprint at z = H)
+  // Correct residual framing only in this photo. Never feed projected
+  // points back into triangulation or modify calibrated video intrinsics.
+  if (!camera.frame && roofPins?.size>=3) {
+    const residuals=[];
+    for(const [i,pin] of roofPins){
+      const q=point(i,true,false);
+      if(q) residuals.push([pin[0]-q[0],pin[1]-q[1]]);
+    }
+    if(residuals.length>=3){
+      const median=k=>{
+        const values=residuals.map(d=>d[k]).sort((a,b)=>a-b);
+        return (values[Math.floor(values.length/2)]+values[Math.floor((values.length-1)/2)])/2;
+      };
+      const dx=median(0),dy=median(1);
+      const support=residuals.filter(([x,y])=>Math.hypot((x-dx)*aspect,y-dy)<.015);
+      if(support.length>residuals.length/2 && Math.hypot(dx*aspect,dy)<.04){
+        params.ox+=dx;
+        params.oy+=dy;
+      }
+    }
+  }
   const roofPts = fp.map((_, i) => point(i, true));
   if (C[2] > H + params.dz && roofPts.every(Boolean) && anyVisible(roofPts)) {
     out.push({

@@ -1978,7 +1978,7 @@ function alignmentStatus() {
   const fit = state.annotations.buildings?.[b?.id]?.fit;
   const summary = v?.occluded ? "Vista esclusa" : v?.unposed ? "Foto senza posa · allinea il muro o importa la posa" :
     fit?.views ? fit.views+" viste · "+fit.observations+" misure · "+fit.corners+" angoli 3D" : "Trascina un angolo e conferma la vista";
-  byId("fit-info").textContent = summary;
+  byId("fit-info").textContent = state.tracerTool==="point" ? "Clicca su un bordo per aggiungere un punto" : summary;
   byId("fit-info").title = fit?.rmse != null ? "Errore RMS del modello di base in coordinate normalizzate: "+fit.rmse : summary;
   const regCount = (v?.regions || []).length;
   const certain=(v?.regions || []).reduce((n,r)=>n+(r.confirmed ? r.measured?.length ?? r.pts.length : 0),0);
@@ -3473,20 +3473,24 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
   if (!rawPt) return;
 
   if (corners) return markCorner(rawPt);
-  if((e.ctrlKey||e.metaKey) && state.tracerTool==="select"){
+  if(state.tracerTool==="point" || ((e.ctrlKey||e.metaKey) && state.tracerTool==="select")){
     const view=getActiveViewRec();
-    let r=view?.regions?.find(r=>r.id===state.selectedRegionId);
-    if(!r || r.pts.length>=128) return toast("Seleziona un contorno con meno di 128 punti");
     const rect=els.tracerCanvas.getBoundingClientRect(), box=tracerBox(rect.width,rect.height);
-    let at=-1, best=15;
-    r.pts.forEach(([x,y],i)=>{
-      const [a,b]=r.pts[(i+1)%r.pts.length];
-      const u=(a-x)*box.w,v=(b-y)*box.h,dx=(rawPt[0]-x)*box.w,dy=(rawPt[1]-y)*box.h;
-      const t=(dx*u+dy*v)/(u*u+v*v);
-      const d=Math.hypot(dx-u*t,dy-v*t);
-      if(t>0 && t<1 && d<best){best=d;at=i+1;}
-    });
-    if(at<0) return toast("Clicca sul bordo della figura selezionata");
+    let at=-1, best=15, r;
+    const candidates=(view?.regions||[]).filter(q=>q.pts?.length>=3 && q.pts.length<128);
+    candidates.sort((a,b)=>Number(b.id===state.selectedRegionId)-Number(a.id===state.selectedRegionId));
+    for(const q of candidates){
+      q.pts.forEach(([x,y],i)=>{
+        const [a,b]=q.pts[(i+1)%q.pts.length];
+        const u=(a-x)*box.w,v=(b-y)*box.h,dx=(rawPt[0]-x)*box.w,dy=(rawPt[1]-y)*box.h;
+        const t=(dx*u+dy*v)/(u*u+v*v);
+        const d=Math.hypot(dx-u*t,dy-v*t);
+        if(t>0 && t<1 && d<best){best=d;at=i+1;r=q;}
+      });
+      if(r && r.id===state.selectedRegionId) break;
+    }
+    if(!r) return toast("Clicca sul bordo di un contorno con meno di 128 punti");
+    state.selectedRegionId=r.id;
     pushUndo();
     // Never renumber a footprint, video track or cross-view correspondence.
     if(r.kind!=="custom" || r.feature || r.originId || r.videoOutline || r.recalled){
@@ -3498,6 +3502,9 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     for(const k of ["measured","estimated"]) if(r[k]) r[k]=r[k].map(i=>i<at?i:i+1);
     r.pts.splice(at,0,rawPt);
     markMeasured(r,at,"certain");
+    if (traceLabelInput) traceLabelInput.value=r.label || "";
+    document.querySelector('[data-ttool="select"]').click();
+    toast("Punto aggiunto · trascinalo per regolarlo");
     changedTrace(view);
     drawTracer();
     return;
@@ -3565,8 +3572,8 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
     // Prefer custom or wall over roof when nested
     for (let i = regs.length - 1; i >= 0; i--) {
       if (Array.isArray(regs[i].pts) && regs[i].pts.length >= 3 && pointInQuad(rawPt[0], rawPt[1], regs[i].pts)) {
-        hitIdx = i;
-        break;
+        if(hitIdx<0 || (regs[hitIdx].kind==="roof" && regs[i].kind==="wall")) hitIdx=i;
+        if(regs[i].kind==="custom"){hitIdx=i; break;}
       }
     }
     if (hitIdx >= 0) {
@@ -3596,6 +3603,8 @@ els.tracerCanvas.addEventListener("pointerdown", (e) => {
       (r) => r.kind === "wall" && Array.isArray(r.pts) && r.pts.length === 4 && pointInQuad(rawPt[0], rawPt[1], r.pts)
     );
     if (wallHit && b && vrec) syncWallRegFromRegion(b, vrec, wallHit);
+    if (wallHit && vrec.registration?.side!==wallHit.side)
+      return toast("La foto è calibrata su un’altra parete. Usa una vista dello stesso lato per questa apertura.");
     state.doorStart = rawPt;
     state.cursorNorm = rawPt;
     return;

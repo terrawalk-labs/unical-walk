@@ -132,6 +132,16 @@ try {
   const rect=await page.locator("#tracer-canvas").boundingBox();
   const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
   for (const [dx,dy] of [[-300,200],[300,200],[300,-200],[-300,-200]]) await page.mouse.click(x+dx,y+dy);
+  await page.click('[data-ttool="poly"]');
+  for(const [dx,dy] of [[-90,-80],[90,-80],[90,65],[-90,-80]]) await page.mouse.click(x+dx,y+dy);
+  await page.click('[data-ttool="point"]');
+  await page.mouse.click(x,y-80);
+  const polygonSize=()=>page.evaluate(()=>JSON.parse(localStorage.unical_studio_annotations)
+    .buildings.w1279361641.views.NE.regions.findLast(r=>r.kind==="custom")?.pts.length);
+  assert.equal(await polygonSize(),4);
+  await page.keyboard.press("Control+z");
+  assert.equal(await polygonSize(),3);
+  await page.keyboard.press("Control+z");
   await page.click('[data-ttool="line"]');
   await page.mouse.click(450,400);
   await page.mouse.click(550,400);

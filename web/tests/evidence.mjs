@@ -156,6 +156,15 @@ const wallRec={views:{S:{...source,registration:reg,lines:[],regions:[],
   windows:[{traceId:"w",x0:.2,x1:.4,y0:.3,y1:.6}]},SW:{pose:dest.pose,registration:reg}}};
 assert.equal(recall(b,wallRec,"SW"),1);
 assert.equal(wallRec.views.SW.regions[0].feature.field,"windows");
+wallRec.views.S.confirmed=false;
+wallRec.views.S.doors=[{traceId:"door",x0:.55,x1:.7,y0:.55,y1:.9}];
+assert.equal(recall(b,wallRec,"SW"),2);
+assert.equal(recall(b,wallRec,"SW"),2);
+assert.equal(wallRec.views.SW.regions.filter(r=>r.feature.field==="doors").length,1);
+wallRec.views.SW.unposed=true;
+wallRec.views.SW.registration={...reg,manual:true};
+assert.equal(recall(b,wallRec,"SW"),2);
+wallRec.views.SW.unposed=false;
 wallRec.views.SW.registration={...reg,floor:3};
 assert.equal(recall(b,wallRec,"SW"),0);
 assert.equal(wallRec.views.SW.regions.length,0);
@@ -183,3 +192,18 @@ const fitted=refit(b,{views:{N:tilted}});
 assert.ok(fitted.params.rotation.N[0]>1 && fitted.params.rotation.N[0]<=4);
 assert.ok(fitted.params.rotation.N[1]<0);
 assert.equal(tilted.pose.actual.heading_deg,0);
+
+// Three reliable corners recover a residual image translation. The remaining
+// corner is predicted, and both wall endpoints stay attached to the roof.
+{
+const sample=view(0,1600,900);
+const original=predictBuildingSurfaces(b,sample.pose)[0];
+sample.regions=[{...original,pts:original.pts.map(([x,y])=>[x+.008,y-.004]),measured:[0,1,2],confirmed:true}];
+refreshRegions(b,sample,"N");
+const roof=sample.regions[0];
+assert.ok(Math.abs(roof.pts[3][0]-original.pts[3][0]-.008)<.0002);
+assert.deepEqual(roof.measured,[0,1,2]);
+const front=sample.regions.find(r=>r.kind==="wall");
+assert.deepEqual(front.pts[3],roof.pts[front.side]);
+assert.deepEqual(front.pts[2],roof.pts[(front.side+1)%4]);
+}

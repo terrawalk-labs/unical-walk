@@ -54,7 +54,10 @@ function quad(item) {
 
 export function recall(b,record,dir,matches={}) {
   const target=record.views[dir], p=record.model3d||{oy:.008};
-  if (!target?.pose || target.unposed || target.occluded) return 0;
+  if (!target || target.occluded) return 0;
+  // A manually registered plane is enough for a wall homography.
+  const wallOnly = !target.pose || target.unposed;
+  if (wallOnly && (flatSite(b) || !target.registration?.manual)) return 0;
   // Regenerate untouched predictions and keep every human correction.
   const regions=target.regions=(target.regions||[]).filter(r=>
     !r.recalled || r.confirmed || r.estimated?.length || r.renamed || r.refined);
@@ -68,7 +71,10 @@ export function recall(b,record,dir,matches={}) {
     }
   }
   for(const [from,view,archived] of sources) {
-    if(!view || view.occluded || view.unposed || !view.pose || (!view.confirmed && from!==dir)) continue;
+    if(!view || view.occluded) continue;
+    if((view.unposed || !view.pose) && (flatSite(b) || !view.registration?.manual)) continue;
+    const draft = !view.confirmed && from!==dir;
+    if (draft && (flatSite(b) || !(view.doors?.length || view.windows?.length))) continue;
     const match=archived && target.retake?.revision===archived ? target.retake : matches[from];
     function propose(r,pts,method,extra={}) {
       if(known.has(r.id)||known.has("copy_"+r.id)||!visible(pts)) return;
@@ -92,7 +98,7 @@ export function recall(b,record,dir,matches={}) {
         }
       }
     }
-    for(const r of surfaces(b,view,p)){
+    for(const r of draft || wallOnly ? [] : surfaces(b,view,p)){
       const pts=match?.matrix ? r.pts.map(pt=>warp(match.matrix,pt)) :
         r.xyz.map(x=>x && projectPoint3D(x,b,target.pose,viewAspect(target),p));
       propose(r,pts,match?.matrix?"ground-match":"ground-plane",
@@ -122,12 +128,12 @@ export function recall(b,record,dir,matches={}) {
     const uv=rectify(reg.corners), draw=unrectify(dst?.corners||wall?.pts);
     if(!uv||!draw) continue;
     for (const r of view.regions||[]) {
-      if(onGround(b,r) || r.kind!=="custom" || !r.confirmed || r.originId || r.estimated?.length ||
+      if(draft || onGround(b,r) || r.kind!=="custom" || !r.confirmed || r.originId || r.estimated?.length ||
         (r.measured && r.measured.length!==r.pts.length))continue;
       const coords=r.pts.map(uv);
       if(coords.every(pt=>pt?.every(n=>n>=0&&n<=1))) propose(r,coords.map(draw),"wall");
     }
-    for(const field of ["doors","windows","lines"]) {
+    for(const field of draft ? ["doors","windows"] : ["doors","windows","lines"]) {
       for(const [i,item] of (view[field]||[]).entries()) {
         const id=item.originId||item.traceId||[from,field,i].join("_");
         if(item.originId || target[field]?.some(t=>t.originId===id))continue;
