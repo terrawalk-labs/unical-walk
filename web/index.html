@@ -186,12 +186,20 @@
       <a href="./models/unical_campus.glb" download>Scarica originale Web · Draco</a>
       <a href="./models/manifest.json" download>Metadati e posizioni alberi</a>
     </dialog>
-    <dialog id="contribute">
-      <form method="dialog"><strong>Contribuisci a migliorare la mappa</strong><button class="mini-btn" aria-label="Chiudi">✕</button></form>
-      <p>Indica zona, cubo e piano. Fotografa ogni lato da più posizioni oppure gira un video lento e continuo. Mantieni gli stessi spigoli in vista mentre ti sposti, poi avvicinati a porte, scale e marciapiedi.</p>
-      <p>Se puoi, usa <a href="https://github.com/terrawalk-labs/orbiscam" target="_blank" rel="noopener">OrbisCam</a> per conservare coordinate e sensori. Invia il pacchetto originale come file o con un link Drive riservato. La compressione può rimuovere i metadati.</p>
-      <p>Evita volti, targhe e dati privati. Le issue sono pubbliche.</p>
-      <div class="btn-row"><a href="mailto:pierpaolospadafora@proton.me">Email</a><a href="https://t.me/pierspad" target="_blank" rel="noopener">Telegram</a><a href="https://github.com/terrawalk-labs/unical-walk/issues/new" target="_blank" rel="noopener">GitHub</a></div>
+    <dialog id="contribute" aria-labelledby="contrib-title">
+      <form method="dialog"><h2 id="contrib-title">Migliora la mappa</h2><button class="mini-btn" aria-label="Chiudi"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+      <h3><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg> Riprendi la zona</h3>
+      <p>Indica cubo, piano e lato. Scatta foto da più angoli o gira un video lento, tenendo in vista gli stessi spigoli mentre ti sposti. Mostra da vicino porte, scale e marciapiedi.</p>
+      <h3><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg> Conserva coordinate e sensori</h3>
+      <p>Se puoi, registra con OrbisCam. Invia il file originale o un link Drive riservato. La compressione può eliminare i metadati.</p>
+      <a href="https://github.com/terrawalk-labs/orbiscam" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M13 4h7v7M20 4L9 15M9 5H4v15h15v-5"/></svg> Scopri OrbisCam</a>
+      <h3><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11L21 3l-7 18-3-7zM11 14L21 3"/></svg> Invia il materiale</h3>
+      <p>Evita volti, targhe e dati privati. Su GitHub la segnalazione è pubblica.</p>
+      <div class="contrib-actions">
+        <a href="mailto:pierpaolospadafora@proton.me"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2zM2 6l10 8L22 6"/></svg>Scrivi via email</a>
+        <a href="https://t.me/pierspad" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 12h6"/></svg>Apri Telegram</a>
+        <a href="https://github.com/terrawalk-labs/unical-walk/issues/new" target="_blank" rel="noopener"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6M12 16v.2"/></svg>Segnala un problema su GitHub</a>
+      </div>
     </dialog>
     <button id="restore-hud" class="mini-btn" title="Mostra interfaccia (U)">U · Mostra HUD</button>
     <div id="crosshair" aria-hidden="true"></div>

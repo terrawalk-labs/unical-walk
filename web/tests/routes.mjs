@@ -29,6 +29,12 @@ try {
   await page.waitForSelector('#loading[data-ready="1"]', {state:"attached", timeout:60000});
   await page.click("#btn-enter-explore");
   await page.waitForSelector("#loading.hidden", {state:"attached", timeout:10000});
+  await page.click('[data-panel="contribute"]');
+  const dialog=page.locator("#contribute");
+  const box=await dialog.boundingBox();
+  assert.ok(Math.abs(box.x+box.width/2-400)<1 && Math.abs(box.y+box.height/2-270)<1);
+  assert.equal(await dialog.locator("a svg").count(),4);
+  await dialog.locator("button").click();
   await page.keyboard.press("m");
   assert.equal(await page.locator("#minimap-wrap.expanded").count(),1);
   await page.keyboard.press("m");
