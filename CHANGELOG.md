@@ -1,3 +1,18 @@
+# [1.22.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.21.0...v1.22.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **campus:** enclose the stairwell and detail the 30B entrance ([c91f7d8](https://github.com/terrawalk-labs/unical-walk/commit/c91f7d834bf951db0f7c41d68fe64788cdee7b89))
+* **studio:** anchor facade predictions to roof observations and carry openings across views ([9ac4a61](https://github.com/terrawalk-labs/unical-walk/commit/9ac4a6177b4f323f654db54f0a1f68d169d4958d))
+* **survey:** read local capture poses without replacing manual traces ([ea7570c](https://github.com/terrawalk-labs/unical-walk/commit/ea7570c8f2c26cf617ed52cb035a55769b0d85c3))
+
+
+### Features
+
+* **campus:** open 30B to pedestrians and relocate the exterior flight near 29B ([e81d0f9](https://github.com/terrawalk-labs/unical-walk/commit/e81d0f969637a48265f9a24d81abf60caaa7e68a))
+* **viewer:** center contribution dialog and clarify sharing options ([a3285e0](https://github.com/terrawalk-labs/unical-walk/commit/a3285e07373f3178b69c9086b17012f8d0754f02))
+
 # [1.21.0](https://github.com/terrawalk-labs/unical-walk/compare/v1.20.0...v1.21.0) (2026-12-27)
 
 
