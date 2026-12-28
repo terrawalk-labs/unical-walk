@@ -241,7 +241,7 @@ def main() -> int:
     zone_objects["roads"] = build_roads_and_areas(json.loads((proc / "surfaces.json").read_text()), mats, cols["roads"])
     zone_objects["roads"] += build_viale(roads, terrain, mats, cols["roads"])
     extra_walls_blender: list[list[float]] = []
-    cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge)
+    cubi_objs, cubi_floor_objs, enterable_meta = build_cubi_batch(cubi_list, mats, cols["cubi"], bridge_data=bridge, wall_out=extra_walls_blender)
     zone_objects["bridge"] = (
         build_ponte_bucci(bridge, mats, cols["bridge"], enterable_meta, wall_out=extra_walls_blender)
         + build_south_entrance(bridge, terrain, mats, cols["bridge"], wall_out=extra_walls_blender)
@@ -504,6 +504,8 @@ def main() -> int:
             continue
         # Follow actual walls at street level, including the foundations beneath
         # enterable lobbies. A rotated bounding box would close narrow alleys.
+        if b["name"] == "30B" and b["id"] in enterable_ids:
+            continue  # Split wall colliders supplied by demacs_passage
         if b["cubo_role"] != "bridge_wing":
             upper = b["bridge_deck_z"] - 0.6 if b["id"] in enterable_ids else b["top_z"]
             for a, end in zip(fp, fp[1:] + fp[:1]):

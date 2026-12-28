@@ -49,6 +49,8 @@ try {
       scoperto: [[28,-4.5],[17,-2.3],[9.5,-4.6],[5,-9],[0,2],[0,105]],
       coperto: [[28,-4.5],[25.7,-3.9],[17,1.1],[12.5,2.4],[7,8],[6.4,15],[6.4,52],[0,54],[0,104]],
       lobby3B: [[0,109.2],[11.5,109.2]],
+      through30B: [[31,777.7],[6,777.7]],
+      stairs30B: [[31,777.7],[24.95,777.7],[24.95,781.8],[10.25,781.8],[10.6,791.2],[0,791.2]],
       court29: [[65,768],[-58,768]],
       court32: [[60,841],[-55,841]],
       alley: [[32,730],[32,848]],
@@ -83,6 +85,8 @@ try {
         if (actor.targetWalk || !Number.isFinite(actor.pos.y)) throw Error(name+" blocked at "+point+" pos="+actor.pos.toArray()+" ceiling="+ceilingHeightAt(actor.pos.x,actor.pos.y,actor.pos.z));
       }
       if (name === "lobby3B" && actor.pos.y < 29.5) throw Error("Fell off the 3B catwalk");
+      if (name === "through30B" && Math.abs(actor.pos.y-18.33)>.4) throw Error("Missed west exit");
+      if (name === "stairs30B" && Math.abs(actor.pos.y-24.83)>.3) throw Error("Missed covered deck "+actor.pos.y);
       stats[name] = {step, height:actor.pos.y};
       if (name === "scoperto" || name === "coperto") {
         const level = name === "scoperto" ? "upper" : "lower";

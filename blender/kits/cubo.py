@@ -15,7 +15,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 from kits.materials import apply_box_uv
-from kits.fronts import suspended_hall, escape_stair, curtain_wall
+from kits.fronts import suspended_hall, escape_stair, curtain_wall, demacs_passage
 
 
 def _create_prism(bm: bmesh.types.BMesh, footprint: list[tuple[float, float]], z0: float, z1: float, mat_idx: int, cap_top: bool = True, cap_bot: bool = False) -> None:
@@ -68,7 +68,7 @@ def _add_facade_pier(bm: bmesh.types.BMesh, p: Vector, n_out: Vector, t_dir: Vec
 
 def _survey_bays(bm, name, side, p0, p1, normal, grade, roof):
     # Rounded bay dimensions from the three surveyed east fronts and 30A south.
-    if side != 1 and (name,side) != ("30A",0):
+    if side != 1 and name != "30A":
         return False
     if name not in ("28A","30A","31A"):
         return False
@@ -81,6 +81,11 @@ def _survey_bays(bm, name, side, p0, p1, normal, grade, roof):
     bays = [(1.8,6.9),(8.1,13.3),(14.7,19.8)]
     doors = {"28A":[], "30A":[(4.1,5.9),(9.7,10.7),(16.9,19)],
              "31A":[(8.6,9.3),(10.2,11),(11.1,12),(12.9,13.7)]}[name]
+    if side==3:
+        bays=[(1.7,6.8),(8.2,13.4),(14.8,19.9)]
+        doors=[(3.8,5.6),(10,11.8),(16.4,18.2)]
+    if side==2:
+        bays,doors=[(6.4,8.2),(12.4,14.2)],[]
     if side==0:
         bays = doors = [(6.4,8.2),(12.4,14.2)]
     for a,b in bays:
@@ -173,6 +178,7 @@ def build_cubi_batch(
     mats: dict,
     collection: bpy.types.Collection,
     bridge_data: dict | None = None,
+    wall_out=None,
 ) -> tuple[list[bpy.types.Object], list[bpy.types.Object], list[dict]]:
     if not buildings:
         return [], [], []
@@ -330,17 +336,21 @@ def build_cubi_batch(
         # Foundation BELOW lobby floor only so lobby interior stays hollow (tightly anchored under hillside)
             # Lower-storey windows face the courts below the deck.
             if b["name"] == "30B":
-                edge = max(zip(fp,fp[1:]+fp[:1]), key=lambda pair: pair[1][1]-pair[0][1])
-                escape_stair(bm,bm_floor,*edge,b["ground_max"]+.14)
-            _create_prism(bm, win_fp, base_z, lobby_z0-.12, 1)
-            _create_prism(bm, fp, base_z, min(lobby_z0-.12,b["ground_max"]+.32), 0)
-            for level in range(3):
-                band = lobby_z0 - level*3.85
-                if band > base_z+2:
-                    _create_prism(bm, fp, band-1, band-.12, 0, cap_bot=True)
-            for x, y in fp:
-                _add_facade_pier(bm, Vector((x,y,0)), Vector((1,0,0)), Vector((0,1,0)),
-                                 base_z, lobby_z0-.1, .32, .56, 0)
+                demacs_passage(bm,bm_floor,b,bridge_data,wall_out if wall_out is not None else [])
+            else:
+                if b["name"] == "28B":
+                    # South of the 29B underpass, against the taller block.
+                    a,c=Vector(fp[7]),Vector(fp[6])
+                    escape_stair(bm,bm_floor,a,c,b["ground_max"]+.14)
+                _create_prism(bm, win_fp, base_z, lobby_z0-.12, 1)
+                _create_prism(bm, fp, base_z, min(lobby_z0-.12,b["ground_max"]+.32), 0)
+                for level in range(3):
+                    band = lobby_z0 - level*3.85
+                    if band > base_z+2:
+                        _create_prism(bm, fp, band-1, band-.12, 0, cap_bot=True)
+                for x, y in fp:
+                    _add_facade_pier(bm, Vector((x,y,0)), Vector((1,0,0)), Vector((0,1,0)),
+                                     base_z, lobby_z0-.1, .32, .56, 0)
 
             # Walkable lobby floor slab (exported separately for crisp raycasting)
             floor_fp = _inset_polygon(fp, 0.16)
@@ -500,7 +510,7 @@ def build_cubi_batch(
         _create_prism(bm, roof_inner_fp, top_z + 0.52, top_z + 0.86, 3, cap_top=True)
 
         # Ground-level recessed entrance portal on tower's longest non-bridge-facing edge
-        if not is_south_blind:
+        if not is_south_blind and b["name"] != "30B":
             best_g_edge = None
             best_g_len = 0.0
             for i in range(n):

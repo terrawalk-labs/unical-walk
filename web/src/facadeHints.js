@@ -31,10 +31,10 @@ export function facadeHints(building, wall, img) {
     if(pts.every(p=>p?.every(n=>n>=0 && n<=1)))
       hints.push({id:"hint_"+side+"_"+key,kind:"custom",label,pts,measured:[],predicted:true,confirmed:false});
   }
-  if(building.name==="30B" && v-y>18){
+  if(building.name==="28B" && side===6 && v-y>18){
     // Approximate silhouette of the known flight. It protrudes from the wall.
-    suggest("stairs","Scala 30B · modello",[[2.6,.1],[7.46,3.06],[9.1,3.06],[9.1,4.1],[7.46,4.1],[2.6,1.1]]
-      .map(([a,b])=>[a/width,b/height]));
+    suggest("stairs","Scala lato 29 · stima",[[2.6,.1],[7.46,3.06],[9.1,3.06],[9.1,4.1],[7.46,4.1],[2.6,1.1]]
+      .map(([a,b])=>[1-a/width,b/height]));
   }
   // Reject edge-touching shadows, fragmented details and non-rectangular blobs.
   const limit=median-Math.max(17,median*.23);

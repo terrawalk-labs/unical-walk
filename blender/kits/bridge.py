@@ -220,6 +220,14 @@ def build_ponte_bucci(
                 _add_box_between(bm,l0,l1,.22,.24,6)
                 _add_box_between(bm,u0,l0,.18,.18,6)
                 if stair_spots.get(i) != side and stair_spots.get(i - 1) != side:
+                    if side==1 and p0["s"]<790.1 and p1["s"]>792.3 and any(e["name"]=="30B" for e in entrances):
+                        # Preserve both rail ends around the covered passage.
+                        for a,b in [(l0,l0.lerp(l1,(790.1-p0["s"])/(p1["s"]-p0["s"]))),
+                                    (l0.lerp(l1,(792.3-p0["s"])/(p1["s"]-p0["s"])),l1)]:
+                            _add_box_between(bm,a+up*.61,b+up*.61,.07,1.02,13)
+                            _add_box_between(bm,a+up*1.16,b+up*1.16,.11,.08,6)
+                            _add_wall(a,b,min(a.z,b.z)-.6,max(a.z,b.z)+1.4,pad=.1)
+                        continue
                     _add_box_between(bm,l0+up*.61,l1+up*.61,.07,1.02,13)
                     _add_box_between(bm,l0+up*1.16,l1+up*1.16,.11,.08,6)
                     for j in range(1,5):

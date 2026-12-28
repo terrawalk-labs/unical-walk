@@ -34,7 +34,7 @@ Per più edifici segui la [guida alla coda locale](../CONTRIBUTING.md#rilievi-lo
    - Con **`+ Area`** disegni poligoni personalizzati con nome libero (es. *Passerella*, *Terrazza* — doppio clic, clic sul primo punto o `Invio` per chiudere).
    - Seleziona una sola figura per mostrarne nome e vertici. Marca lo stesso spigolo certo su due o più immagini da angolazioni diverse. I punti certi entrano nel calcolo anche in bozza. Usa Shift per indicare una stima. Con almeno tre punti ben distribuiti il programma può correggere direzione e inclinazione fino a 4° per vista, conservando la posa originale.
    - **Conferma e prossima** salva la revisione della foto e ricalcola le proiezioni. I punti suggeriti restano da verificare. **Ricalcola predizioni 3D** mostra il numero di osservazioni, viste e spigoli triangolati e ripristina le superfici nascoste.
-   - Per aggiungere un vertice usa Ctrl + clic sul bordo selezionato. Su un tetto o una parete ottieni una copia personalizzata e conservi gli indici del modello. Per le aperture prova **Proponi aperture e scala 30B** sulla facciata selezionata. Controlla ogni proposta prima di usarla.
+   - Per aggiungere un vertice usa Ctrl + clic sul bordo selezionato. Su un tetto o una parete ottieni una copia personalizzata e conservi gli indici del modello. Per le aperture prova **Proponi aperture e scala lato 29** sulla facciata selezionata. Controlla ogni proposta prima di usarla.
 3. **Disegna dettagli sulla parete:**
    - **Porta** / **Finestra**: si agganciano automaticamente alla `Parete` su cui inizi a trascinare e creano **quadrilateri a 4 angoli in prospettiva** trascinabili.
    - **Scala** / **Rampa**: due clic di profilo dal basso verso l'alto (larghezza default `1,4 m`).
