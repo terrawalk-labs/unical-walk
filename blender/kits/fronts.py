@@ -115,7 +115,7 @@ def demacs_passage(bm, floors, building, bridge, walls):
         if solid:
             walls.append([a.x,a.y,b.x,b.y,lo-.2,hi,depth/2])
 
-    def slab(u,x,s,t,z,mat=0):
+    def slab(u,x,s,t,z,mat=2):
         beam(floors,p(u,(s+t)/2,z-.07),p(x,(s+t)/2,z-.07),t-s,.14,mat)
 
     # Split the east entrance and both western exits at the actual wall plane.
@@ -151,8 +151,8 @@ def demacs_passage(bm, floors, building, bridge, walls):
         else:
             panel(u,s,x,t,grade-.75,deck,0,.22,True)
     # Open leaves, transom grille, red plate and steel threshold.
-    slab(8.15,28.05,776.45,779.0,grade)
-    slab(10,26,779,784,grade)
+    slab(8.15,28.05,776.25,779.19,grade)
+    slab(9,26.2,779.19,784,grade)
     for sign in (-1,1):
         s=777.7+sign*1.04
         panel(26.47,s,27.47,s,grade,grade+2.45,7,.07)
@@ -165,7 +165,23 @@ def demacs_passage(bm, floors, building, bridge, walls):
     for i in range(21):
         z=grade+2.56+i*.14
         panel(27.71,776.59,27.71,778.81,z,z+.016,6,.02)
-    panel(27.76,776.99,27.76,778.41,grade+2.75,grade+3.32,0,.07)
+    panel(27.76,776.99,27.76,778.41,grade+2.75,grade+3.32,12,.07)
+    # Room marker, seen from the courtyard looking west.
+    panel(27.65,779.26,27.65,779.86,grade+2.03,grade+2.44,12,.07)
+    for i,rows in enumerate([("111","001","111","001","111"),
+                             ("111","101","101","101","111"),
+                             ("110","101","110","101","110")]):
+        for j,row in enumerate(rows):
+            for k,bit in enumerate(row):
+                if bit=="1":
+                    s=779.33+.16*i+.038*k
+                    z=grade+2.28-.038*j
+                    panel(27.696,s,27.696,s+.04,z,z+.04,7,.018)
+    # Post-mounted litter bin to the left of the entrance.
+    panel(27.78,775.85,27.78,775.92,grade-.16,grade+.59,6,.08)
+    panel(27.78,775.63,27.78,776.14,grade+.32,grade+1.04,6,.31)
+    panel(27.94,775.67,27.94,776.10,grade+.38,grade+.91,11,.05)
+    panel(27.80,775.62,27.80,776.15,grade+1.04,grade+1.09,6,.41)
     slab(27.45,28.42,776.6,778.8,grade+.025,1)
     # Light walls, protective dado, strip luminaires.
     for s,spans in [(776.32,[(9,27.4)]),(779.12,[(9,23.1),(26,27.4)])]:
@@ -176,6 +192,15 @@ def demacs_passage(bm, floors, building, bridge, walls):
     panel(9,777.72,27.3,777.72,grade+3.1,grade+3.23,7,2.77)
     for x in range(11,27,3):
         panel(x,777.1,x,778.3,grade+3.04,grade+3.1,7,.35)
+    # Enclose the stairwell and the gallery above the service floor.
+    panel(9,783.48,26.2,783.48,grade,lower-.14,7,.18,True)
+    panel(9,783.48,9.3,783.48,lower-.14,deck,7,.18)
+    panel(12.22,783.48,26.2,783.48,lower-.14,deck,7,.18,True)
+    panel(26.18,779,26.18,783.48,grade,deck,7,.18,True)
+    panel(9.12,780.2,9.12,790,grade,deck,7,.16,True)
+    panel(9.12,780.26,23.04,780.26,grade,deck,7,.16,True)
+    panel(12.24,783.48,12.24,792.5,grade,deck,7,.16,True)
+    panel(8.5,792.51,12.24,792.51,grade,deck,7,.16,True)
     # Two equal flights and a midway rest, discharging onto the covered deck.
     for flight in range(2):
         x=24.2-6.64*flight

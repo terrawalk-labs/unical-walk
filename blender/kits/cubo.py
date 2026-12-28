@@ -192,6 +192,7 @@ def build_cubi_batch(
         mats["concrete_dark"],    # 5 HVAC penthouse & deep foundation
         mats["steel_dark"],       # 6 doorway portal frame
         mats["marking_white"], mats["window_glass"], mats["skybridge_glass"], mats["curtain"],
+        mats["flag_green"], mats["resin"],
     ]
 
     profile = bridge_data["profile"] if bridge_data else []
@@ -577,6 +578,7 @@ def build_cubi_batch(
         fobj = bpy.data.objects.new("UniCal_CubiFloors", fmesh)
         fobj.data.materials.append(mats["paving"])
         fobj.data.materials.append(mats["steel_dark"])
+        fobj.data.materials.append(mats["concrete_dark"])
         apply_box_uv(fobj, scale=0.28)
         collection.objects.link(fobj)
         floor_objs.append(fobj)
